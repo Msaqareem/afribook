@@ -215,9 +215,29 @@ Booking code never imports a specific provider; it uses `current_app.extensions[
   Sandbox host `sandbox.intasend.com` when `INTASEND_TEST_MODE=true`. The webhook is authenticated by the
   `challenge` value IntaSend includes, which must equal `INTASEND_WEBHOOK_CHALLENGE`; money is accepted only after IntaSend's status API
   confirms it. Customer-facing errors are generic; provider response bodies are never logged or shown.
-* **Adding Paystack later:** write `app/payments/paystack.py` implementing the four methods (Paystack signs webhooks with
-  an HMAC of the body; `charge.success` event) and add it to `build_payment_provider`. Nothing else changes.
-  Check first that Paystack lets the server trigger the M-Pesa prompt (its docs disagree; see decisions log).
+* **`paystack`** (Bucket 6.2, `app/payments/paystack.py`): STK Push through Paystack's Charge API.
+  * Start: `POST https://api.paystack.co/charge` with `amount` in cents (KES x 100), `currency: KES`, our reference,
+    `mobile_money: {phone, provider: "mpesa"}`. Paystack requires an email per charge; we do not collect one, so we send
+    `<reference>@PAYSTACK_CUSTOMER_EMAIL_DOMAIN` (the customer never sees it; no mail is sent).
+  * Webhook: `charge.success` (and `charge.failed` if sent) with header `x-paystack-signature` = HMAC-SHA512 of the raw
+    request body using the secret key, compared in constant time. Anything else is rejected (400).
+  * Second check: before any money is accepted, `GET /transaction/verify/<reference>` must say `success`, currency
+    KES, and the **amount from Paystack's answer** (not the webhook) is the one compared to what we expected.
+  * Failed/cancelled prompts: Paystack's docs only name `charge.success`, so a cancel is usually discovered by the verify
+    call: the customer's page asks automatically after 60 s, the "I have paid - check now" button asks immediately,
+    and `flask reconcile-payments` does it in bulk.
+  * Key safety: development/testing refuse `sk_live_` keys; production refuses `sk_test_` keys (unless
+    `PAYSTACK_ALLOW_TEST_KEYS_IN_PRODUCTION=true` for a staging site). Customer messages are generic; Paystack's own
+    error text is logged for you only (look for `paystack charge refused:` in the log; it will say e.g. if M-Pesa is not enabled).
+  * **Proven in Paystack TEST mode (8 Nov 2026):** prompt sent, webhook received and verified, booking confirmed.
+    Facts learned the hard way: (1) the phone must be sent as `+254...`; (2) the Test Webhook URL must include the full
+    path `/webhooks/payments/paystack` (a URL without the path makes Paystack POST to `/`, which returns 405);
+    (3) test mode returns the same fake M-Pesa receipt `10101` every time, which breaks the unique-receipt rule, so with
+    an `sk_test_` key the adapter stores `TEST-<reference>` instead (live receipts are used unchanged); (4) Paystack's
+    test charge can answer HTTP 400 `Charge attempted` for numbers that are not its test numbers.
+  * Still untested against Paystack: failed and cancelled prompts, the same payment delivered twice, a live key.
+  * Fallback if test mode refuses server-triggered M-Pesa: Paystack's hosted checkout page (customer picks M-Pesa there).
+    That is a small separate change; tell me what the log says.
 
 ---------------------------------------------------------------------------------------------------
 
@@ -225,7 +245,11 @@ Booking code never imports a specific provider; it uses `current_app.extensions[
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `PAYMENT_PROVIDER` | `mock` | `mock` or `intasend`. Production rejects `mock`. |
+| `PAYMENT_PROVIDER` | `mock` | `mock`, `paystack` or `intasend`. Production rejects `mock`. |
+| `PAYSTACK_SECRET_KEY` | empty | `sk_test_...` while testing. **Only in your private `.env`. Never paste into chat or commit.** |
+| `PAYSTACK_PUBLIC_KEY` | empty | Not used by the server flow. |
+| `PAYSTACK_CUSTOMER_EMAIL_DOMAIN` | `payments.example.com` | Placeholder email domain Paystack requires per charge. |
+| `PAYSTACK_ALLOW_TEST_KEYS_IN_PRODUCTION` | `false` | Only for a staging deployment. |
 | `PAYMENT_FEE_BPS` | `150` | Customer payment fee in basis points (150 = 1.5%). |
 | `PAYMENT_GRACE_MINUTES` | `3` | Hold is stretched to at least this once the prompt is sent. |
 | `PAYMENT_RECONCILE_AFTER_SECONDS` | `60` | Ask the provider if a callback is this overdue. |
@@ -262,6 +286,19 @@ rejects unauthenticated, tampered and wrong-provider messages; customer status p
 4. Make a booking and pay with IntaSend's sandbox test number. Watch the app log: if the callback or the status
    response has different field names than `app/payments/intasend.py` expects (marked `CHECK`), fix only that file.
 5. Also test: cancel the prompt, wrong PIN, and let it time out; then run `flask reconcile-payments`.
+
+### 10.2b With Paystack test mode (no domain, no hosting, free)
+1. Paystack dashboard (Test mode) -> Settings -> API Keys & Webhooks. **Roll/regenerate the test secret key** (the earlier one was shown in chat), turn on 2FA, leave the IP whitelist empty.
+2. In `.env` (never in chat): `PAYMENT_PROVIDER=paystack`, `PAYSTACK_SECRET_KEY=sk_test_...`.
+3. `flask db upgrade`, then `flask run` (port 5000).
+4. Free public URL for the callback, in a second terminal. Either:
+   * Cloudflare quick tunnel: install `cloudflared`, run `cloudflared tunnel --url http://localhost:5000` (no account) and copy the `https://....trycloudflare.com` address; or
+   * ngrok (free account): `ngrok http 5000`.
+   The address changes every time you restart the tunnel, so repeat step 5 then.
+5. Paystack dashboard -> Settings -> API Keys & Webhooks -> **Test Webhook URL**: `https://<tunnel-address>/webhooks/payments/paystack` -> Save.
+6. Make a booking and pay. Use Paystack's documented M-Pesa test number if it gives one (a Kenyan test number such as 0708374149 was mentioned in a guide, unconfirmed). Watch the `flask run` terminal.
+7. Outcomes: paid page (works); "The M-Pesa prompt could not be sent" (read the log line `paystack charge refused:`); paid on Paystack but page stuck on "waiting" (webhook did not arrive: press **I have paid - check now**; if that confirms it, only the tunnel/webhook URL is wrong).
+8. The Paystack dashboard "Test Transactions" list and "Logs" page show what Paystack received and sent; compare with the app log.
 
 ### 10.3 Automated tests
 `pytest tests/unit` runs without a database. `pytest` (all) needs `TEST_DATABASE_URL` (see README). New test files:

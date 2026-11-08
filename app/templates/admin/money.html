@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}Money · AFRIBOOK{% endblock %}
+{% macro row(label, value, note="", strong=False) %}
+  <tr class="{{ 'font-semibold border-t border-slate-300' if strong else '' }}">
+    <td class="py-1.5 pr-4">{{ label }}{% if note %}<span class="block text-xs font-normal text-slate-500">{{ note }}</span>{% endif %}</td>
+    <td class="py-1.5 text-right tabular-nums">{{ value|kes }}</td>
+  </tr>
+{% endmacro %}
+{% block content %}
+<div class="mx-auto max-w-5xl space-y-8">
+  <div class="flex flex-wrap items-end justify-between gap-3">
+    <div>
+      <h1 class="text-xl font-semibold">Money</h1>
+      <p class="text-sm text-slate-600">All figures are whole KES from confirmed bookings. Definitions and examples: <code>docs/money.md</code>.</p>
+    </div>
+    <a href="{{ url_for('admin.money_ledger') }}" class="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-100">Download full ledger (CSV)</a>
+  </div>
+
+  <section class="rounded-lg border {{ 'border-emerald-300 bg-emerald-50' if s.all_ok else 'border-red-400 bg-red-50' }} p-5">
+    <h2 class="font-semibold">{{ "All checks pass" if s.all_ok else "A CHECK FAILED: do not pay out until this is understood" }}</h2>
+    <ul class="mt-2 space-y-1 text-sm">
+      {% for c in s.checks %}
+        <li>{{ "OK" if c.ok else "FAIL" }} · {{ c.name }} <span class="text-slate-500">({{ c.detail }})</span></li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <div class="grid gap-6 md:grid-cols-2">
+    <section class="rounded-lg border border-slate-200 bg-white p-5">
+      <h2 class="font-semibold">Where the customers' money is</h2>
+      <table class="mt-3 w-full text-sm">
+        {{ row("Customers paid (confirmed bookings)", s.collected, s.bookings ~ " booking" ~ ("" if s.bookings == 1 else "s")) }}
+        {{ row("of which: payment fees", s.fees, "Kept by the payment provider. The customer pays it on top; AFRIBOOK earns nothing from it.") }}
+        {{ row("of which: service prices (businesses' money)", s.price_total, "", True) }}
+      </table>
+      <p class="mt-4 text-sm text-slate-600">Money you should still hold (customers paid − payouts marked paid): <strong>{{ s.money_in_hand|kes }}</strong>. It includes the fees, which the provider deducts from your balance, so your provider balance will be about that amount minus the provider's fees.</p>
+    </section>
+
+    <section class="rounded-lg border border-slate-200 bg-white p-5">
+      <h2 class="font-semibold">Businesses' share: which bucket</h2>
+      <table class="mt-3 w-full text-sm">
+        {{ row("Upcoming", s.buckets.upcoming, "Appointment has not ended yet") }}
+        {{ row("Owed now", s.buckets.owed, "Ended, ready for a payout: " ~ s.counts.owed ~ " booking(s)") }}
+        {{ row("In a prepared payout", s.buckets.in_payout, "Not yet marked paid") }}
+        {{ row("Paid out", s.buckets.paid_out, "Marked paid with an M-Pesa reference") }}
+        {% if s.buckets.unclassified %}{{ row("UNCLASSIFIED", s.buckets.unclassified, "Should be 0") }}{% endif %}
+        {{ row("Total", s.price_total, "", True) }}
+      </table>
+    </section>
+  </div>
+
+  <section class="rounded-lg border border-slate-200 bg-white p-5 text-sm">
+    <h2 class="font-semibold">Not in the numbers above</h2>
+    <p class="mt-2">Payments needing review (money received, no booking): <strong>{{ s.review_open.count }}</strong> totalling <strong>{{ s.review_open.kes|kes }}</strong>.
+      {% if s.review_open.count %}<a class="text-emerald-700 hover:underline" href="{{ url_for('admin.payment_review') }}">Open review</a>{% endif %}</p>
+    <p class="mt-1 text-slate-600">Already resolved by an admin note (refunded or settled by hand): {{ s.review_resolved.count }} totalling {{ s.review_resolved.kes|kes }}. Refunds are recorded as notes only; they are not sent from this system.</p>
+  </section>
+
+  <section>
+    <h2 class="mb-2 font-semibold">By business</h2>
+    {% if not businesses %}
+      <p class="rounded-lg border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">No confirmed bookings yet.</p>
+    {% else %}
+      <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+        <table class="w-full text-sm">
+          <thead class="bg-slate-50 text-left text-xs uppercase text-slate-500">
+            <tr><th class="px-3 py-2">Business</th><th class="px-3 py-2 text-right">Bookings</th><th class="px-3 py-2 text-right">Upcoming</th><th class="px-3 py-2 text-right">Owed</th><th class="px-3 py-2 text-right">In payout</th><th class="px-3 py-2 text-right">Paid out</th><th class="px-3 py-2 text-right">Price total</th><th class="px-3 py-2 text-right">Fees</th><th class="px-3 py-2"></th></tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100 tabular-nums">
+            {% for b in businesses %}
+              <tr>
+                <td class="px-3 py-2 font-sans">{{ b.name }}</td>
+                <td class="px-3 py-2 text-right">{{ b.bookings }}</td>
+                <td class="px-3 py-2 text-right">{{ b.upcoming|kes }}</td>
+                <td class="px-3 py-2 text-right">{{ b.owed|kes }}</td>
+                <td class="px-3 py-2 text-right">{{ b.in_payout|kes }}</td>
+                <td class="px-3 py-2 text-right">{{ b.paid_out|kes }}</td>
+                <td class="px-3 py-2 text-right font-semibold">{{ b.price_total|kes }}</td>
+                <td class="px-3 py-2 text-right">{{ b.fees|kes }}</td>
+                <td class="px-3 py-2 text-right"><a class="text-emerald-700 hover:underline" href="{{ url_for('admin.money_ledger', business_id=b.business_id) }}">CSV</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </section>
+
+  <section>
+    <h2 class="mb-2 font-semibold">Last 14 days (by the day the booking was confirmed, Kenya time)</h2>
+    {% if not days %}
+      <p class="text-sm text-slate-500">No bookings in the last 14 days.</p>
+    {% else %}
+      <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+        <table class="w-full text-sm tabular-nums">
+          <thead class="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th class="px-3 py-2">Day</th><th class="px-3 py-2 text-right">Bookings</th><th class="px-3 py-2 text-right">Service prices</th><th class="px-3 py-2 text-right">Fees</th><th class="px-3 py-2 text-right">Customers paid</th></tr></thead>
+          <tbody class="divide-y divide-slate-100">
+            {% for d in days %}
+              <tr><td class="px-3 py-2">{{ d.day.strftime("%a %d %b %Y") }}</td><td class="px-3 py-2 text-right">{{ d.bookings }}</td><td class="px-3 py-2 text-right">{{ d.price|kes }}</td><td class="px-3 py-2 text-right">{{ d.fees|kes }}</td><td class="px-3 py-2 text-right font-semibold">{{ d.total|kes }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

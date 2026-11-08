@@ -63,6 +63,14 @@ class Config:
     # SMS
     SMS_PROVIDER = os.environ.get("SMS_PROVIDER", "mock")
     MOCK_SMS_ECHO = False  # log full SMS text (incl. OTP) from the mock provider; dev only
+    AT_USERNAME = os.environ.get("AT_USERNAME", "")          # "sandbox" for the Africa's Talking sandbox
+    AT_API_KEY = os.environ.get("AT_API_KEY", "")
+    AT_SENDER_ID = os.environ.get("AT_SENDER_ID", "")        # optional approved sender name; empty = shared number
+    AT_SANDBOX = _bool("AT_SANDBOX", True)                   # true = sandbox host (no real SMS delivered)
+    SMS_REMINDER_HOURS_BEFORE = _int("SMS_REMINDER_HOURS_BEFORE", 24)
+    SMS_NOTIFY_BUSINESS = _bool("SMS_NOTIFY_BUSINESS", True)
+    SMS_MAX_ATTEMPTS = _int("SMS_MAX_ATTEMPTS", 5)
+    SMS_BATCH_SIZE = _int("SMS_BATCH_SIZE", 50)
 
     # OTP rules
     OTP_LENGTH = 6
@@ -88,6 +96,11 @@ class Config:
     INTASEND_PUBLISHABLE_KEY = os.environ.get("INTASEND_PUBLISHABLE_KEY", "")
     INTASEND_TEST_MODE = _bool("INTASEND_TEST_MODE", True)                  # true = sandbox.intasend.com
     INTASEND_WEBHOOK_CHALLENGE = os.environ.get("INTASEND_WEBHOOK_CHALLENGE", "")
+    PAYSTACK_SECRET_KEY = os.environ.get("PAYSTACK_SECRET_KEY", "")         # sk_test_... or sk_live_...
+    PAYSTACK_PUBLIC_KEY = os.environ.get("PAYSTACK_PUBLIC_KEY", "")         # not used by the server flow
+    # Paystack requires an email on every charge; we do not collect one, so we send "<reference>@<this domain>".
+    PAYSTACK_CUSTOMER_EMAIL_DOMAIN = os.environ.get("PAYSTACK_CUSTOMER_EMAIL_DOMAIN", "payments.example.com")
+    PAYSTACK_ALLOW_TEST_KEYS_IN_PRODUCTION = _bool("PAYSTACK_ALLOW_TEST_KEYS_IN_PRODUCTION", False)
 
     # Passwords
     PASSWORD_MIN_LENGTH = 8
@@ -102,6 +115,22 @@ class Config:
             raise RuntimeError("SECRET_KEY is not set.")
         if not config.get("SQLALCHEMY_DATABASE_URI"):
             raise RuntimeError("DATABASE_URL is not set (see .env.example).")
+        cls._check_payments(config)
+        if (config.get("SMS_PROVIDER") or "").lower() in ("africastalking", "at"):
+            if not (config.get("AT_USERNAME") and config.get("AT_API_KEY")):
+                raise RuntimeError("AT_USERNAME and AT_API_KEY are not set (see .env.example).")
+
+    @classmethod
+    def _check_payments(cls, config: dict) -> None:
+        """Development/testing: never let real-money keys in by accident."""
+        if (config.get("PAYMENT_PROVIDER") or "").lower() == "paystack":
+            key = config.get("PAYSTACK_SECRET_KEY") or ""
+            if not key:
+                raise RuntimeError("PAYSTACK_SECRET_KEY is not set (see .env.example).")
+            if key.startswith("sk_live_"):
+                raise RuntimeError("A LIVE Paystack key (sk_live_...) is not allowed outside production. Use the test key.")
+            if not key.startswith("sk_test_"):
+                raise RuntimeError("PAYSTACK_SECRET_KEY must start with sk_test_ (or sk_live_ in production).")
 
 
 class DevelopmentConfig(Config):
@@ -147,14 +176,34 @@ class ProductionConfig(Config):
         super().validate(config)
         if len(config["SECRET_KEY"]) < 32:
             raise RuntimeError("SECRET_KEY must be at least 32 characters in production.")
-        if (config.get("SMS_PROVIDER") or "").lower() == "mock":
+        sms = (config.get("SMS_PROVIDER") or "").lower()
+        if sms == "mock":
             raise RuntimeError("SMS_PROVIDER=mock is not allowed in production.")
+        if sms in ("africastalking", "at"):
+            if not (config.get("AT_USERNAME") and config.get("AT_API_KEY")):
+                raise RuntimeError("AT_USERNAME and AT_API_KEY are required in production.")
+            if config.get("AT_SANDBOX"):
+                raise RuntimeError("AT_SANDBOX=true sends no real SMS. Set AT_SANDBOX=false in production.")
         provider = (config.get("PAYMENT_PROVIDER") or "").lower()
         if provider == "mock":
             raise RuntimeError("PAYMENT_PROVIDER=mock is not allowed in production.")
         if provider == "intasend" and not (config.get("INTASEND_SECRET_KEY") and config.get("INTASEND_WEBHOOK_CHALLENGE")):
             raise RuntimeError("INTASEND_SECRET_KEY and INTASEND_WEBHOOK_CHALLENGE are required in production.")
 
+
+def _production_check_payments(cls, config: dict) -> None:
+    if (config.get("PAYMENT_PROVIDER") or "").lower() == "paystack":
+        key = config.get("PAYSTACK_SECRET_KEY") or ""
+        if not key:
+            raise RuntimeError("PAYSTACK_SECRET_KEY is not set.")
+        if key.startswith("sk_test_") and not config.get("PAYSTACK_ALLOW_TEST_KEYS_IN_PRODUCTION"):
+            raise RuntimeError("A Paystack TEST key is set in production. Use sk_live_... "
+                               "(or set PAYSTACK_ALLOW_TEST_KEYS_IN_PRODUCTION=true for a staging deployment).")
+        if not (key.startswith("sk_live_") or key.startswith("sk_test_")):
+            raise RuntimeError("PAYSTACK_SECRET_KEY must start with sk_live_ or sk_test_.")
+
+
+ProductionConfig._check_payments = classmethod(_production_check_payments)
 
 _CONFIGS = {
     "development": DevelopmentConfig,

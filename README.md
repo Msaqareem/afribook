@@ -50,6 +50,15 @@ from `docs/supabase_bucket1.sql`, the migration history is already recorded, so 
 - Migration `0007_payments` (needs `btree_gist`). Run `flask db upgrade`.
 - **Read `docs/payments.md`** for how it all works, the settings, and how to test it.
 
+## Bucket 6.2 adds
+- `paystack` payment provider (`PAYMENT_PROVIDER=paystack`), "I have paid - check now" button, key-safety checks. How to test with a free tunnel: `docs/payments.md` section 10.2b.
+
+## Bucket 7 + 7.5 add
+- SMS outbox and Africa's Talking adapter: booking confirmation (customer and business owner), 24 h reminder, payment-under-review notice; retries with back-off. **Read `docs/notifications.md`.**
+- Background worker: `flask worker` (all jobs) or `flask run-jobs` (one pass).
+- Admin **Money** page with four tie-out checks, per-business table, daily table, ledger CSV; admin **SMS** page. **Read `docs/money.md`.**
+- Migration `0008_sms_outbox`. Run `flask db upgrade`.
+
 ## Setup (Windows PowerShell shown first, macOS/Linux second)
 
 ```powershell

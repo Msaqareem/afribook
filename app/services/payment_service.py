@@ -23,7 +23,7 @@ from app.models.payment import (ATTEMPT_ACTIVE, ATTEMPT_CANCELLED, ATTEMPT_FAILE
                                 ATTEMPT_REVIEW, ATTEMPT_SUCCEEDED, ATTEMPT_TIMEOUT, PaymentAttempt)
 from app.payments.base import (EVENT_CANCELLED, EVENT_FAILED, EVENT_PENDING, EVENT_SUCCEEDED, InvalidWebhook,
                                PaymentEvent, ProviderUnavailable)
-from app.services import availability_service, booking_service
+from app.services import availability_service, booking_service, notification_service
 from app.models.business import Business
 from app.utils.slots import overlaps
 from app.utils.timeutil import utcnow
@@ -153,9 +153,12 @@ def process_event(event: PaymentEvent, now: datetime | None = None, verified: bo
         outcome = _apply(attempt, intent, business, event, now)
         db.session.commit()
         return outcome
-    except IntegrityError:
+    except IntegrityError as exc:
         # A concurrent duplicate or a database safety net (exclusion/unique constraint) fired.
         db.session.rollback()
+        diag = getattr(getattr(exc, "orig", None), "diag", None)
+        log.warning("booking insert refused: constraint=%s table=%s detail=%s", getattr(diag, "constraint_name", None),
+                    getattr(diag, "table_name", None), str(getattr(diag, "message_detail", None) or exc.orig)[:300])
         attempt = db.session.get(PaymentAttempt, attempt.id)
         if attempt.status in (ATTEMPT_SUCCEEDED, ATTEMPT_REVIEW):
             return "duplicate"
@@ -175,6 +178,8 @@ def _send_to_review(attempt: PaymentAttempt, intent: BookingIntent, reason: str,
     attempt.completed_at = now
     intent.status = STATUS_REVIEW
     log.warning("PAYMENT NEEDS REVIEW attempt=%s intent=%s reason=%s", attempt.id, intent.id, reason)
+    business = db.session.get(Business, intent.business_id)
+    notification_service.enqueue_payment_review(attempt, intent, business.name if business else "the business")
 
 
 def _new_reference() -> str:
@@ -224,13 +229,16 @@ def _apply(attempt, intent, business, event: PaymentEvent, now: datetime) -> str
     attempt.completed_at = now
     intent.status = STATUS_PAID
     db.session.flush()
-    db.session.add(Booking(
+    booking = Booking(
         public_reference=_new_reference(), booking_intent_id=intent.id, payment_attempt_id=attempt.id,
         business_id=intent.business_id, service_id=intent.service_id,
         customer_name_snapshot=intent.customer_name, customer_phone_snapshot=intent.customer_phone,
         service_name_snapshot=intent.service_name_snapshot, duration_minutes_snapshot=intent.duration_minutes_snapshot,
         amount_kes_snapshot=intent.amount_kes_snapshot, fee_kes_snapshot=intent.fee_kes_snapshot,
-        starts_at=intent.starts_at, ends_at=intent.ends_at, status=BOOKING_CONFIRMED))
+        starts_at=intent.starts_at, ends_at=intent.ends_at, status=BOOKING_CONFIRMED)
+    db.session.add(booking)
+    db.session.flush()      # the database overlap/duplicate rules fire here, before any SMS is queued
+    notification_service.enqueue_booking_confirmed(booking, business)   # same transaction: no booking without its SMS
     return "confirmed"
 
 
@@ -251,6 +259,14 @@ def reconcile_attempt(attempt: PaymentAttempt, now: datetime | None = None) -> s
         event.our_reference = attempt.our_reference
     event.provider_reference = event.provider_reference or attempt.provider_reference
     return process_event(event, now=now, verified=True)
+
+
+def check_now(intent: BookingIntent, now: datetime | None = None) -> str | None:
+    """Customer pressed "I've paid, check now": ask the provider immediately (skips the wait; the route rate-limits it)."""
+    attempt = latest_attempt(intent.id)
+    if attempt is None or attempt.status != ATTEMPT_PENDING:
+        return None
+    return reconcile_attempt(attempt, now)
 
 
 def reconcile_pending(now: datetime | None = None) -> dict:

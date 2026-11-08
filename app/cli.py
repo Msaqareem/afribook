@@ -32,3 +32,48 @@ def register_cli(app) -> None:
 
         r = reconcile_pending()
         click.echo(f"checked {r['checked']}, resolved {r['resolved']}, timed out {r['timed_out']}.")
+
+    @app.cli.command("send-sms")
+    def send_sms_cmd():
+        """Send queued SMS messages that are due (retries failures with back-off)."""
+        from app.services.notification_service import send_due
+
+        r = send_due()
+        click.echo(f"sent {r['sent']}, will retry {r['retry']}, gave up {r['failed']}.")
+
+    @app.cli.command("queue-reminders")
+    def queue_reminders_cmd():
+        """Queue reminder SMS for bookings starting within SMS_REMINDER_HOURS_BEFORE."""
+        from app.services.notification_service import queue_reminders
+
+        click.echo(f"queued {queue_reminders()} reminder(s).")
+
+    @app.cli.command("run-jobs")
+    def run_jobs_cmd():
+        """One pass of ALL background jobs: expire holds, reconcile payments, queue reminders, send SMS."""
+        from app.services.notification_service import run_jobs
+
+        for name, value in run_jobs().items():
+            click.echo(f"{name}: {value}")
+
+    @app.cli.command("worker")
+    @click.option("--interval", default=30, show_default=True, help="Seconds between passes.")
+    def worker_cmd(interval):
+        """Run all background jobs forever (keep this running next to `flask run`). Ctrl+C stops it."""
+        import logging
+        import time
+
+        from app.services.notification_service import run_jobs
+
+        log = logging.getLogger("worker")
+        click.echo(f"Worker started: every {interval}s. Ctrl+C to stop.")
+        while True:
+            try:
+                result = run_jobs()
+                busy = {k: v for k, v in result.items() if v not in (0, {"sent": 0, "retry": 0, "failed": 0},
+                                                                    {"checked": 0, "resolved": 0, "timed_out": 0})}
+                if busy:
+                    log.info("jobs: %s", busy)
+            except Exception:
+                log.exception("worker pass failed")
+            time.sleep(max(5, int(interval)))

@@ -16,7 +16,9 @@
           {% if current_user.is_admin %}
             <a class="hover:underline" href="{{ url_for('admin.home') }}">Admin</a>
             <a class="hover:underline" href="{{ url_for('admin.payouts') }}">Payouts</a>
+            <a class="hover:underline" href="{{ url_for('admin.money') }}">Money</a>
             <a class="hover:underline" href="{{ url_for('admin.payment_review') }}">Payment review</a>
+            <a class="hover:underline" href="{{ url_for('admin.sms') }}">SMS</a>
           {% else %}
             <a class="hover:underline" href="{{ url_for('owner.dashboard') }}">Dashboard</a>
             <a class="hover:underline" href="{{ url_for('owner.profile') }}">Business</a>

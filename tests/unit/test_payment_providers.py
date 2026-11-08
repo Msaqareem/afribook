@@ -165,3 +165,151 @@ def test_mock_initiate_records_request():
     prov = MockPaymentProvider("s")
     result = prov.initiate_stk(our_reference="AB1", phone_e164="+254722111222", amount_kes=50, narrative="n")
     assert result.ok and prov.initiated[0]["amount_kes"] == 50
+
+
+# ------------------------------------------------------------------- Paystack
+import hashlib
+import hmac as _hmac
+
+from app.payments.paystack import PaystackProvider
+
+
+class PsHttp:
+    def __init__(self, post=None, get=None, error=None):
+        self.post_resp, self.get_resp, self.error, self.calls = post, get, error, []
+
+    def post(self, url, json=None, headers=None, timeout=None):
+        self.calls.append(("POST", url, json, headers))
+        if self.error:
+            raise self.error
+        return self.post_resp
+
+    def get(self, url, headers=None, timeout=None):
+        self.calls.append(("GET", url, None, headers))
+        if self.error:
+            raise self.error
+        return self.get_resp
+
+
+def ps(post=None, get=None, error=None):
+    http = PsHttp(post, get, error)
+    return PaystackProvider("sk_test_abc", "pay.example.com", session=http), http
+
+
+def signed(body: bytes, key="sk_test_abc"):
+    return {"x-paystack-signature": _hmac.new(key.encode(), body, hashlib.sha512).hexdigest()}
+
+
+def ps_body(event="charge.success", **data):
+    d = {"reference": "REF1", "status": "success", "amount": 152300, "currency": "KES", "gateway_response": "Successful"}
+    d.update(data)
+    return json.dumps({"event": event, "data": d}).encode()
+
+
+def test_paystack_initiate_request_shape():
+    prov, http = ps(post=FakeResponse(200, {"status": True, "data": {"status": "pay_offline", "reference": "REF1", "display_text": "Check phone"}}))
+    r = prov.initiate_stk(our_reference="REF1", phone_e164="+254722111222", amount_kes=1523, narrative="Haircut")
+    assert r.ok and r.provider_reference == "REF1"
+    method, url, payload, headers = http.calls[0]
+    assert url == "https://api.paystack.co/charge" and headers["Authorization"] == "Bearer sk_test_abc"
+    assert payload["amount"] == "152300" and payload["currency"] == "KES" and payload["reference"] == "REF1"
+    assert payload["mobile_money"] == {"phone": "+254722111222", "provider": "mpesa"}
+    assert payload["email"] == "ref1@pay.example.com"
+
+
+@pytest.mark.parametrize("resp", [FakeResponse(400, {"status": False, "message": "M-Pesa not enabled"}),
+                                  FakeResponse(200, {"status": True, "data": {"status": "failed"}}),
+                                  FakeResponse(200, None)])
+def test_paystack_initiate_refused_is_generic(resp):
+    prov, _ = ps(post=resp)
+    r = prov.initiate_stk(our_reference="R", phone_e164="+254722111222", amount_kes=10, narrative="x")
+    assert not r.ok and "enabled" not in r.message
+
+
+def test_paystack_initiate_network_error():
+    prov, _ = ps(error=requests.ConnectionError("down"))
+    assert not prov.initiate_stk(our_reference="R", phone_e164="+254722111222", amount_kes=10, narrative="x").ok
+
+
+def test_paystack_webhook_good_signature_success():
+    prov, _ = ps()
+    body = ps_body()
+    ev = prov.parse_webhook(body, signed(body))
+    assert ev.status == EVENT_SUCCEEDED and ev.our_reference == "REF1" and ev.amount_kes == 1523
+
+
+@pytest.mark.parametrize("headers", [{}, {"x-paystack-signature": "00"}, signed(b"x")])
+def test_paystack_webhook_bad_signature_rejected(headers):
+    prov, _ = ps()
+    with pytest.raises(InvalidWebhook):
+        prov.parse_webhook(ps_body(), headers)
+
+
+def test_paystack_webhook_signed_with_other_key_rejected():
+    prov, _ = ps()
+    body = ps_body()
+    with pytest.raises(InvalidWebhook):
+        prov.parse_webhook(body, signed(body, key="sk_test_other"))
+
+
+def test_paystack_webhook_header_case_insensitive():
+    prov, _ = ps()
+    body = ps_body()
+    sig = signed(body)["x-paystack-signature"]
+    assert prov.parse_webhook(body, {"X-Paystack-Signature": sig}).status == EVENT_SUCCEEDED
+
+
+def test_paystack_webhook_failed_and_unrelated_events():
+    prov, _ = ps()
+    body = ps_body("charge.failed", status="failed", gateway_response="Insufficient funds")
+    assert prov.parse_webhook(body, signed(body)).status == EVENT_FAILED
+    other = json.dumps({"event": "transfer.success", "data": {}}).encode()
+    assert prov.parse_webhook(other, signed(other)).status == EVENT_PENDING
+
+
+def test_paystack_wrong_currency_or_odd_amount_never_matches():
+    prov, _ = ps()
+    body = ps_body(currency="NGN")
+    assert prov.parse_webhook(body, signed(body)).amount_kes == -1
+    body = ps_body(amount=152350)
+    assert prov.parse_webhook(body, signed(body)).amount_kes == -1
+
+
+def verify_resp(**data):
+    d = {"reference": "REF1", "status": "success", "amount": 152300, "currency": "KES"}
+    d.update(data)
+    return FakeResponse(200, {"status": True, "data": d})
+
+
+def test_paystack_verify_uses_providers_amount_not_webhooks():
+    prov, http = ps(get=verify_resp(amount=100))
+    body = ps_body()
+    ev = prov.verify_event(prov.parse_webhook(body, signed(body)))
+    assert ev.amount_kes == 1 and http.calls[0][1] == "https://api.paystack.co/transaction/verify/REF1"
+
+
+def test_paystack_verify_refuses_unconfirmed_success():
+    prov, _ = ps(get=verify_resp(status="failed"))
+    body = ps_body()
+    with pytest.raises(ProviderUnavailable):
+        prov.verify_event(prov.parse_webhook(body, signed(body)))
+
+
+def test_paystack_query_status_mapping():
+    assert ps(get=verify_resp())[0].query_status(None, "REF1").status == EVENT_SUCCEEDED
+    assert ps(get=verify_resp(status="failed", gateway_response="Request cancelled by user"))[0].query_status(None, "REF1").status == EVENT_CANCELLED
+    assert ps(get=verify_resp(status="failed"))[0].query_status(None, "REF1").status == EVENT_FAILED
+    assert ps(get=verify_resp(status="abandoned"))[0].query_status(None, "REF1").status == EVENT_PENDING
+    assert ps(get=FakeResponse(404, {"status": False}))[0].query_status(None, "REF1") is None
+    with pytest.raises(ProviderUnavailable):
+        ps(get=FakeResponse(503, {}))[0].query_status(None, "REF1")
+    with pytest.raises(ProviderUnavailable):
+        ps(error=requests.Timeout())[0].query_status(None, "REF1")
+
+
+def test_paystack_test_key_makes_receipts_unique_but_live_key_keeps_them():
+    data = {"reference": "REF9", "status": "success", "amount": 100, "currency": "KES", "receipt_number": "10101"}
+    test_prov = PaystackProvider("sk_test_abc", session=PsHttp(get=FakeResponse(200, {"status": True, "data": data})))
+    assert test_prov.query_status(None, "REF9").receipt == "TEST-REF9"
+    live_prov = PaystackProvider("sk_live_abc", session=PsHttp(get=FakeResponse(200, {"status": True, "data": data})))
+    assert live_prov.query_status(None, "REF9").receipt == "10101"

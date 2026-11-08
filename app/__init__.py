@@ -8,6 +8,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from app.config import get_config
 from app.extensions import csrf, db, limiter, login_manager, migrate
 from app.integrations.sms import build_sms_provider
+from app.utils.phone import mask_phone
 
 
 def create_app(config_name: str | None = None, overrides: dict | None = None) -> Flask:
@@ -50,7 +51,7 @@ def create_app(config_name: str | None = None, overrides: dict | None = None) ->
 
     from app.utils.format import duration, hhmm, kes, local_dt
 
-    app.jinja_env.filters.update(kes=kes, duration=duration, hhmm=hhmm, local_dt=local_dt)
+    app.jinja_env.filters.update(kes=kes, duration=duration, hhmm=hhmm, local_dt=local_dt, mask=mask_phone)
 
     _register_blueprints(app)
     _register_error_handlers(app)

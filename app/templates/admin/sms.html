@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}SMS · AFRIBOOK{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-4xl space-y-6">
+  <div>
+    <h1 class="text-xl font-semibold">SMS messages</h1>
+    <p class="text-sm text-slate-600">Messages are queued when something happens and sent by the background job (<code>flask worker</code>). Failed sends are retried after 1, 5, 15, 60 and 180 minutes, then marked failed. Message text is not shown here.</p>
+  </div>
+  <div class="grid grid-cols-3 gap-3 text-center text-sm">
+    <div class="rounded-lg border border-slate-200 bg-white p-3"><p class="text-slate-500">Queued</p><p class="text-xl font-semibold">{{ counts.queued }}</p></div>
+    <div class="rounded-lg border border-slate-200 bg-white p-3"><p class="text-slate-500">Sent</p><p class="text-xl font-semibold">{{ counts.sent }}</p></div>
+    <div class="rounded-lg border {{ 'border-red-300 bg-red-50' if counts.failed else 'border-slate-200 bg-white' }} p-3"><p class="text-slate-500">Gave up</p><p class="text-xl font-semibold">{{ counts.failed }}</p></div>
+  </div>
+  {% if counts.queued %}<p class="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{{ counts.queued }} message(s) waiting. If this number does not go down, the worker is not running: start it with <code>flask worker</code>.</p>{% endif %}
+  <div class="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+    <table class="w-full text-sm">
+      <thead class="bg-slate-50 text-left text-xs uppercase text-slate-500"><tr><th class="px-3 py-2">When</th><th class="px-3 py-2">Kind</th><th class="px-3 py-2">To</th><th class="px-3 py-2">Status</th><th class="px-3 py-2">Tries</th><th class="px-3 py-2">Last error</th></tr></thead>
+      <tbody class="divide-y divide-slate-100">
+        {% for m in items %}
+          <tr>
+            <td class="px-3 py-2">{{ m.created_at|local_dt }}</td>
+            <td class="px-3 py-2">{{ m.kind.replace("_", " ") }}</td>
+            <td class="px-3 py-2">{{ m.to_phone|mask }}</td>
+            <td class="px-3 py-2 {{ 'text-red-700 font-medium' if m.status == 'failed' else '' }}">{{ m.status }}</td>
+            <td class="px-3 py-2">{{ m.attempts }}</td>
+            <td class="px-3 py-2 text-slate-500">{{ m.last_error or "" }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="6" class="px-3 py-6 text-center text-slate-500">No messages yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

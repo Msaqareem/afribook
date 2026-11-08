@@ -42,8 +42,18 @@ flowchart disagrees with the documents, the documents win.
 | 2026-10-26 | Money that cannot become a booking (wrong amount, slot taken) goes to `review`: never an overlapping booking. Refunds are manual (admin Payment review page). |
 | 2026-10-26 | `bookings` has a PostgreSQL exclusion constraint against overlap (needs btree_gist). Callbacks are verified (provider authenticity + provider status API) and idempotent. |
 | 2026-10-26 | Payout destinations remain Till/Paybill for now; M-Pesa phone and bank destinations proposed for Bucket 6.1. |
+| 2026-10-26 | Paystack chosen as first real provider to test (no domain needed for test mode; 1.5% M-Pesa matches the default fee). Adapter `paystack.py` (6.2). Testing uses a free tunnel for the webhook; no domain or hosting purchased yet. Live launch still needs Paystack approval (business website/registration questions open). |
+| 2026-10-26 | Added "I have paid - check now" (POST /booking-status/<token>/check, 20/hour/IP) because Paystack's docs only name `charge.success`; cancels are found by the verify call. |
+| 2026-10-26 | Key safety: dev/test refuse sk_live_ keys; production refuses sk_test_ keys unless PAYSTACK_ALLOW_TEST_KEYS_IN_PRODUCTION=true. |
+| 2026-11-08 | Paystack test mode proven end to end. Unique M-Pesa receipt rule kept (replay protection). Test mode's constant receipt 10101 is made unique by the adapter only when the key is sk_test_. IntegrityError on booking insert now logs constraint name. |
+| 2026-11-08 | SMS uses an outbox table written in the same transaction as the booking (no booking without its SMS, no duplicates via dedupe_key), sent by a background worker with retries 1/5/15/60/180 min. Delivery at-least-once. |
+| 2026-11-08 | SMS set: customer confirmation, business-owner new-booking text (switchable), one 24 h reminder (only if booked earlier than 24 h), payment-under-review text. No cancellation SMS (no cancel flow yet). |
+| 2026-11-08 | One money_service defines every money number (admin now, owner dashboard in Bucket 8). Five buckets per booking's service price, four tie-out checks; refunds remain manual notes. AFRIBOOK takes no booking commission (open: add one later?). |
 
 ## Open items
+- Africa's Talking: first real sandbox send not yet done (adapter lines marked CHECK). Live needs balance and optionally a Sender ID.
+- Business-side earnings screen with Bucket 8 (use money_service.business_summary).
+- Paystack: test failed/cancelled prompts and duplicate delivery with Paystack's other test numbers; live-mode receipt field name still unverified (adapter CHECK line).
 - Legal: is holding businesses' money allowed for an individual account / does AFRIBOOK need authorisation? Ask provider + lawyer before live launch.
 - Send IntaSend and Paystack the questions in docs/payments.md section 11.
 - Add M-Pesa phone and bank payout destinations (6.1).

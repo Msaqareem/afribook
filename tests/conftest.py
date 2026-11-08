@@ -29,7 +29,7 @@ def app(_schema):
     yield app
     with app.app_context():
         db.session.remove()
-        db.session.execute(text("TRUNCATE TABLE bookings, payouts, payment_attempts, booking_intents, blocked_periods, weekly_breaks, weekly_availability, services, payment_accounts, businesses, password_reset_otps, users RESTART IDENTITY CASCADE"))
+        db.session.execute(text("TRUNCATE TABLE sms_messages, bookings, payouts, payment_attempts, booking_intents, blocked_periods, weekly_breaks, weekly_availability, services, payment_accounts, businesses, password_reset_otps, users RESTART IDENTITY CASCADE"))
         db.session.commit()
 
 

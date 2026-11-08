@@ -151,6 +151,16 @@ def pay(token):
     return redirect(url_for("bookings.status", token=token))
 
 
+@bp.post("/booking-status/<token>/check")
+@limiter.limit("20 per hour", scope="booking_check_ip")
+def check(token):
+    intent = _intent_or_404(token)
+    payment_service.check_now(intent)
+    if payment_service.payment_view(intent).state == "waiting":
+        flash("Not confirmed yet. If you already entered your PIN, wait a few seconds and try again.", "info")
+    return redirect(url_for("bookings.status", token=token))
+
+
 @bp.post("/booking-status/<token>/release")
 def release(token):
     intent = _intent_or_404(token)

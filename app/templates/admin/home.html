@@ -13,6 +13,16 @@
     <p class="mt-1 text-2xl font-semibold">{{ review_count }}</p>
     <p class="text-sm text-slate-600">Money received that could not become a booking</p>
   </a>
+  <a href="{{ url_for('admin.money') }}" class="rounded-lg border {{ 'border-slate-200 bg-white' if summary.all_ok else 'border-red-400 bg-red-50' }} p-5 hover:bg-slate-50">
+    <p class="text-sm text-slate-500">Money: customers paid</p>
+    <p class="mt-1 text-2xl font-semibold">{{ summary.collected|kes }}</p>
+    <p class="text-sm text-slate-600">{{ "All checks pass" if summary.all_ok else "A money check FAILED: open to see which" }}</p>
+  </a>
+  <a href="{{ url_for('admin.sms') }}" class="rounded-lg border {{ 'border-red-300 bg-red-50' if sms.failed else 'border-slate-200 bg-white' }} p-5 hover:bg-slate-50">
+    <p class="text-sm text-slate-500">SMS messages</p>
+    <p class="mt-1 text-2xl font-semibold">{{ sms.sent }} sent</p>
+    <p class="text-sm text-slate-600">{{ sms.queued }} queued · {{ sms.failed }} gave up</p>
+  </a>
 </div>
 <p class="mt-6 text-sm text-slate-500">Category, business and subscription management arrive in Bucket 9.</p>
 {% endblock %}
