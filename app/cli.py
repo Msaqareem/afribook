@@ -18,6 +18,30 @@ def register_cli(app) -> None:
             raise click.ClickException("That phone number is already registered.")
         click.echo(f"Admin created for {mask_phone(user.phone_e164)}.")
 
+    @app.cli.command("reset-admin-password")
+    @click.option("--phone", prompt="Admin phone number")
+    @click.option("--password", prompt="New password", hide_input=True, confirmation_prompt=True)
+    def reset_admin_password(phone, password):
+        """Set a new password for an existing ADMIN (works without SMS; needs access to this computer/server)."""
+        from sqlalchemy import select
+
+        from app.extensions import db
+        from app.models.user import ROLE_ADMIN, User
+        from app.services.auth_service import validate_password
+        from app.utils.phone import normalize_ke_phone
+
+        try:
+            validate_password(password)
+        except ValidationError as exc:
+            raise click.ClickException(str(exc))
+        e164 = normalize_ke_phone(phone)
+        user = db.session.scalar(select(User).where(User.phone_e164 == e164)) if e164 else None
+        if user is None or user.role != ROLE_ADMIN:
+            raise click.ClickException("No admin account with that phone number.")
+        user.set_password(password)      # also signs out every existing session of this admin
+        db.session.commit()
+        click.echo(f"Password changed for admin {mask_phone(user.phone_e164)}.")
+
     @app.cli.command("expire-holds")
     def expire_holds_cmd():
         """Mark expired payment holds as expired (run every minute by the worker in Bucket 7)."""
