@@ -14,7 +14,7 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from app.extensions import db
-from app.models.booking import STATUS_EXPIRED, STATUS_PENDING, BookingIntent
+from app.models.booking import BOOKING_CONFIRMED, STATUS_EXPIRED, STATUS_PENDING, Booking, BookingIntent
 from app.models.business import Business
 from app.services import availability_service, catalog_service
 from app.services.errors import ValidationError
@@ -80,7 +80,7 @@ def create_hold(business: Business, service_id, start_raw, name_raw, phone_raw, 
     name = _clean_name(name_raw)
     phone = normalize_ke_phone(phone_raw)
     if phone is None:
-        raise ValidationError("Enter a valid Kenyan M-Pesa phone number, for example 0712 345 678.")
+        raise ValidationError("Enter a valid Kenyan phone number, for example 0712 345 678.")
     key = (idempotency_key or "").strip()
     if not KEY_RE.match(key):
         raise ValidationError("This form has expired. Please reload the page and try again.")
@@ -120,14 +120,25 @@ def create_hold(business: Business, service_id, start_raw, name_raw, phone_raw, 
             raise ValidationError(
                 "You already have time slots on hold. Finish or release them, or wait a few minutes.")
 
+        venue = cfg.get("BOOKING_MODE") == "venue"
+        if venue:
+            active = db.session.scalar(
+                select(func.count()).select_from(Booking).where(
+                    Booking.business_id == business.id, Booking.customer_phone_snapshot == phone,
+                    Booking.status == BOOKING_CONFIRMED, Booking.starts_at > now))
+            if active >= cfg["BOOKING_MAX_ACTIVE_PER_PHONE"]:
+                db.session.rollback()
+                raise ValidationError("You already have several upcoming bookings here. "
+                                      "Cancel one or contact the business to book more.")
+        fee_bps = 0 if venue else cfg["PAYMENT_FEE_BPS"]     # pay at the venue: no online fee
         intent = BookingIntent(
             public_token=secrets.token_urlsafe(24), idempotency_key=key,
             business_id=business.id, service_id=service.id,
             customer_name=name, customer_phone=phone,
             service_name_snapshot=service.name, duration_minutes_snapshot=service.duration_minutes,
             amount_kes_snapshot=service.price_kes,
-            fee_bps_snapshot=cfg["PAYMENT_FEE_BPS"],
-            fee_kes_snapshot=payment_fee_kes(service.price_kes, cfg["PAYMENT_FEE_BPS"]),
+            fee_bps_snapshot=fee_bps,
+            fee_kes_snapshot=payment_fee_kes(service.price_kes, fee_bps) if fee_bps else 0,
             starts_at=start, ends_at=start + timedelta(minutes=service.duration_minutes),
             status=STATUS_PENDING, hold_expires_at=now + timedelta(minutes=cfg["BOOKING_HOLD_MINUTES"]),
         )

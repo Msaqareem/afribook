@@ -1,0 +1,42 @@
+# Render blueprint: one web service that also sends SMS in the background.
+# Dashboard: New + > Blueprint > pick this repo. Fill the variables marked sync: false.
+services:
+  - type: web
+    name: afribook
+    runtime: python
+    plan: starter            # always-on (needed so SMS reminders keep going). Free plans sleep.
+    buildCommand: pip install -r requirements.txt
+    preDeployCommand: flask db upgrade
+    startCommand: gunicorn wsgi:app --workers 1 --threads 4 --timeout 60 --bind 0.0.0.0:$PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.1
+      - key: FLASK_APP
+        value: wsgi.py
+      - key: APP_ENV
+        value: production
+      - key: SECRET_KEY
+        generateValue: true
+      - key: PROXY_FIX_HOPS
+        value: "1"
+      - key: BOOKING_MODE
+        value: venue
+      - key: RUN_BACKGROUND_JOBS
+        value: "true"
+      - key: SMS_PROVIDER
+        value: africastalking
+      - key: AT_SANDBOX
+        value: "false"
+      - key: AT_USERNAME
+        sync: false
+      - key: AT_API_KEY
+        sync: false
+      - key: AT_SENDER_ID
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: APP_BASE_URL
+        sync: false          # e.g. https://afribook.onrender.com (no trailing slash)
+      - key: SUPPORT_CONTACT
+        sync: false

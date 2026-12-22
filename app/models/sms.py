@@ -15,6 +15,8 @@ KIND_CONFIRMED_CUSTOMER = "booking_confirmed_customer"
 KIND_CONFIRMED_BUSINESS = "booking_confirmed_business"
 KIND_REMINDER_CUSTOMER = "booking_reminder_customer"
 KIND_REVIEW_CUSTOMER = "payment_review_customer"
+KIND_CANCELLED_CUSTOMER = "booking_cancelled_customer"
+KIND_CANCELLED_BUSINESS = "booking_cancelled_business"
 
 
 class SmsMessage(db.Model):

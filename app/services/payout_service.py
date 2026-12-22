@@ -12,7 +12,7 @@ from datetime import datetime
 from sqlalchemy import func, select, update
 
 from app.extensions import db
-from app.models.booking import Booking
+from app.models.booking import PAYMENT_MODE_ONLINE, Booking
 from app.models.business import Business, PaymentAccount
 from app.models.payment import (ATTEMPT_REVIEW, PAYOUT_CANCELLED, PAYOUT_PAID, PAYOUT_PENDING, PaymentAttempt, Payout)
 from app.services.errors import ValidationError
@@ -22,7 +22,7 @@ REFERENCE_RE = re.compile(r"^[A-Za-z0-9]{6,40}$")
 
 
 def _eligible(now):
-    return (Booking.payout_id.is_(None), Booking.ends_at <= now)
+    return (Booking.payout_id.is_(None), Booking.ends_at <= now, Booking.payment_mode == PAYMENT_MODE_ONLINE)
 
 
 def owed_summary(now: datetime | None = None) -> list[dict]:

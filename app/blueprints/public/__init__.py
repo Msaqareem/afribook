@@ -14,6 +14,16 @@ def index():
     return render_template("public/index.html")
 
 
+@bp.get("/terms")
+def terms():
+    return render_template("public/terms.html")
+
+
+@bp.get("/privacy")
+def privacy():
+    return render_template("public/privacy.html")
+
+
 @bp.get("/<slug>")
 def business_page(slug):
     """Public booking page: afribook.co.ke/<slug>. Static routes (e.g. /login) always win over this."""

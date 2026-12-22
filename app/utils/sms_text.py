@@ -17,17 +17,32 @@ def _fit(text: str) -> str:
     return text if len(text) <= MAX_LEN else text[: MAX_LEN - 3].rstrip() + "..."
 
 
-def booking_confirmed_customer(*, business_name, service_name, starts_at, reference, total_kes) -> str:
+def booking_confirmed_customer(*, business_name, service_name, starts_at, reference, total_kes,
+                               pay_at_venue=False, manage_url="") -> str:
+    paid = f"Pay {kes(total_kes)} at the venue." if pay_at_venue else f"Paid {kes(total_kes)}."
+    manage = f" Change or cancel: {manage_url}" if manage_url else ""
     return _fit(f"AFRIBOOK: Booking confirmed. {service_name} at {business_name}, {_when(starts_at)}. "
-                f"Ref {reference}. Paid {kes(total_kes)}.")
+                f"Ref {reference}. {paid}{manage}")
 
 
-def booking_reminder_customer(*, business_name, service_name, starts_at, reference) -> str:
-    return _fit(f"AFRIBOOK reminder: {service_name} at {business_name}, {_when(starts_at)}. Ref {reference}.")
+def booking_reminder_customer(*, business_name, service_name, starts_at, reference, manage_url="") -> str:
+    manage = f" Cancel: {manage_url}" if manage_url else ""
+    return _fit(f"AFRIBOOK reminder: {service_name} at {business_name}, {_when(starts_at)}. Ref {reference}.{manage}")
 
 
-def booking_new_business(*, customer_name, service_name, starts_at, reference) -> str:
-    return _fit(f"AFRIBOOK: New booking. {customer_name} booked {service_name}, {_when(starts_at)}. Ref {reference}.")
+def booking_new_business(*, customer_name, service_name, starts_at, reference, customer_phone="") -> str:
+    who = f"{customer_name} ({customer_phone})" if customer_phone else customer_name
+    return _fit(f"AFRIBOOK: New booking. {who} booked {service_name}, {_when(starts_at)}. Ref {reference}.")
+
+
+def booking_cancelled_business(*, customer_name, service_name, starts_at, reference) -> str:
+    return _fit(f"AFRIBOOK: Booking cancelled. {customer_name} cancelled {service_name}, {_when(starts_at)}. "
+                f"Ref {reference}. The time is open again.")
+
+
+def booking_cancelled_customer(*, business_name, service_name, starts_at, reference) -> str:
+    return _fit(f"AFRIBOOK: Your {service_name} booking at {business_name}, {_when(starts_at)}, was cancelled "
+                f"by the business. Ref {reference}. Please book another time.")
 
 
 def payment_review_customer(*, business_name, total_kes) -> str:

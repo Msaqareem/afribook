@@ -9,7 +9,8 @@ from app.extensions import db, limiter
 from app.models.booking import BookingIntent
 from app.models.payment import PaymentAttempt
 from app.services import availability_service as av
-from app.services import booking_service, business_service, catalog_service, payment_service
+from app.services import (booking_admin_service, booking_service, business_service, catalog_service, payment_service,
+                          venue_booking_service)
 from app.services.errors import ValidationError
 from app.utils.fees import payment_fee_kes, percent_label
 from app.utils.phone import mask_phone
@@ -18,6 +19,14 @@ from app.utils.timeutil import utcnow
 bp = Blueprint("bookings", __name__)
 
 STRIP_DAYS = 7
+
+
+def _venue_mode() -> bool:
+    return current_app.config.get("BOOKING_MODE") == "venue"
+
+
+def _fee_bps() -> int:
+    return 0 if _venue_mode() else current_app.config["PAYMENT_FEE_BPS"]
 
 
 def _public_business(slug):
@@ -57,7 +66,7 @@ def slots(slug):
         strip=[today + timedelta(days=i) for i in range(STRIP_DAYS)],
         max_day=today + timedelta(days=current_app.config["BOOKING_MAX_ADVANCE_DAYS"]),
         groups=[(label, items) for label, items in groups if items], has_slots=bool(options),
-        fee_label=percent_label(current_app.config["PAYMENT_FEE_BPS"]),
+        fee_label=percent_label(_fee_bps()), venue_mode=_venue_mode(),
     )
 
 
@@ -74,8 +83,8 @@ def _details(business, service, start_raw, values=None, status=200):
         "bookings/details.html", business=business, service=service, start=start, start_raw=start_raw,
         key=booking_service.new_idempotency_key(), values=values or {},
         day=start.astimezone(av._business_tz(business)).date(),
-        fee=payment_fee_kes(service.price_kes, current_app.config["PAYMENT_FEE_BPS"]),
-        fee_label=percent_label(current_app.config["PAYMENT_FEE_BPS"]),
+        fee=payment_fee_kes(service.price_kes, _fee_bps()) if _fee_bps() else 0,
+        fee_label=percent_label(_fee_bps()), venue_mode=_venue_mode(),
     ), status
 
 
@@ -102,6 +111,12 @@ def create_intent():
     except ValidationError as exc:
         flash(str(exc), "error")
         return _details(business, service, start_raw, values=request.form, status=400)
+    if _venue_mode():
+        try:
+            venue_booking_service.confirm_at_venue(intent)
+        except booking_service.SlotUnavailable as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("bookings.slots", slug=business.slug, service_id=service.id))
     return redirect(url_for("bookings.status", token=intent.public_token))
 
 
@@ -124,10 +139,31 @@ def status(token):
     business = business_service.get_business_by_id(intent.business_id)
     view = payment_service.payment_view(intent)
     return render_template(
-        "bookings/status.html", intent=intent, business=business, view=view, money=_breakdown(intent),
+        "bookings/status.html", intent=intent, business=business, view=view, money=_breakdown(intent), now=utcnow(),
         seconds=booking_service.seconds_left(intent),
         mock_ref=_mock_ref(view) if _mock_enabled() else None, masked_phone=mask_phone(intent.customer_phone),
     )
+
+
+@bp.get("/m/<token>")
+def manage_short(token):
+    """Short link used in SMS."""
+    return redirect(url_for("bookings.status", token=token))
+
+
+@bp.post("/booking-status/<token>/cancel")
+@limiter.limit("20 per hour", scope="booking_cancel_ip")
+def cancel(token):
+    intent = _intent_or_404(token)
+    booking = booking_admin_service.booking_for_intent(intent)
+    if booking is None:
+        abort(404)
+    try:
+        booking_admin_service.cancel(booking, "customer")
+        flash("Your booking has been cancelled. The business has been told.", "success")
+    except booking_admin_service.BookingActionError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("bookings.status", token=token))
 
 
 @bp.get("/booking-status/<token>/json")

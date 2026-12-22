@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Terms of use · AFRIBOOK{% endblock %}
+{% block content %}
+<article class="prose-sm mx-auto max-w-2xl space-y-4 text-sm text-slate-700">
+  <h1 class="text-2xl font-semibold text-slate-900">Terms of use</h1>
+  <p class="text-xs text-slate-500">Last updated 22 December 2026</p>
+  <h2 class="pt-2 text-base font-semibold text-slate-900">1. What AFRIBOOK is</h2>
+  <p>AFRIBOOK lets a business publish a booking page and lets its customers book appointments. We send SMS messages about those bookings. AFRIBOOK does not take payments: customers pay the business directly at the appointment.</p>
+  <h2 class="pt-2 text-base font-semibold text-slate-900">2. Businesses</h2>
+  <p>You are responsible for the accuracy of your services, prices, opening hours and contact details, and for honouring the bookings customers make. You must have the right to operate the business you list. You must not use AFRIBOOK for anything unlawful or misleading.</p>
+  <h2 class="pt-2 text-base font-semibold text-slate-900">3. Customers</h2>
+  <p>Enter your own name and phone number. The appointment is between you and the business. If you cannot come, please cancel using the link in your SMS so the time can be given to someone else.</p>
+  <h2 class="pt-2 text-base font-semibold text-slate-900">4. SMS</h2>
+  <p>We send booking confirmations, reminders and cancellation notices. Delivery depends on mobile networks, so we cannot guarantee that every message arrives on time.</p>
+  <h2 class="pt-2 text-base font-semibold text-slate-900">5. Availability and changes</h2>
+  <p>We work to keep AFRIBOOK available but do not promise it will never be interrupted. We may change or end features, and will give businesses notice before any change that affects pricing.</p>
+  <h2 class="pt-2 text-base font-semibold text-slate-900">6. Liability</h2>
+  <p>To the extent the law allows, AFRIBOOK is not liable for missed appointments, lost income or disputes between a business and its customers.</p>
+  <h2 class="pt-2 text-base font-semibold text-slate-900">7. Governing law</h2>
+  <p>These terms are governed by the laws of Kenya.</p>
+  {% if config.SUPPORT_CONTACT %}<p>Questions: {{ config.SUPPORT_CONTACT }}</p>{% endif %}
+</article>
+{% endblock %}

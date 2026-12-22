@@ -169,17 +169,20 @@ def busy_intervals(business_id: int, day_start: datetime, day_end: datetime,
                    ) -> list[tuple[datetime, datetime]]:
     """Time that is already taken inside [day_start, day_end): confirmed bookings, paid intents and
     unexpired payment holds. `exclude_intent_id` lets a payment ignore its own hold when it is confirmed."""
-    from app.models.booking import Booking, BookingIntent, STATUS_PAID, STATUS_PENDING
+    from app.models.booking import BOOKING_CANCELLED, Booking, BookingIntent, STATUS_PAID, STATUS_PENDING
 
     now = now or utcnow()
+    cancelled = select(Booking.id).where(Booking.booking_intent_id == BookingIntent.id,
+                                         Booking.status == BOOKING_CANCELLED).exists()
     intents = select(BookingIntent.starts_at, BookingIntent.ends_at).where(
-        BookingIntent.business_id == business_id,
+        BookingIntent.business_id == business_id, ~cancelled,
         BookingIntent.starts_at < day_end, BookingIntent.ends_at > day_start,
         (BookingIntent.status == STATUS_PAID)
         | ((BookingIntent.status == STATUS_PENDING) & (BookingIntent.hold_expires_at > now)),
     )
     bookings = select(Booking.starts_at, Booking.ends_at, Booking.booking_intent_id).where(
-        Booking.business_id == business_id, Booking.starts_at < day_end, Booking.ends_at > day_start)
+        Booking.business_id == business_id, Booking.status != BOOKING_CANCELLED,
+        Booking.starts_at < day_end, Booking.ends_at > day_start)
     if exclude_intent_id is not None:
         intents = intents.where(BookingIntent.id != exclude_intent_id)
         bookings = bookings.where(Booking.booking_intent_id != exclude_intent_id)

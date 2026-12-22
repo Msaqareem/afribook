@@ -61,3 +61,11 @@ flowchart disagrees with the documents, the documents win.
 - Dashboard "simple summary" scope (revenue yes/no): decide before Bucket 8.
 - Bucket 0: Safaricom multi-merchant STK Push / direct settlement questions still unanswered.
 - Subscription billing collection method: undecided.
+
+
+## 2026-12-22: Pay-at-venue is the default (BOOKING_MODE=venue)
+Online payment (M-Pesa/Paystack) is switched off for launch. A booking is confirmed instantly, the customer pays
+the business at the appointment, and both sides get an SMS. The payment code, money pages and payouts stay in the
+code and come back with `BOOKING_MODE=online`. Venue bookings (`bookings.payment_mode='venue'`) are excluded from
+money pages and payouts because AFRIBOOK never holds that money. Cancelled bookings free their slot (migration 0010).
+Income model: flat monthly subscription from businesses, built last.

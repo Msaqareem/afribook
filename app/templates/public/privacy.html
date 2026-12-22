@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Privacy · AFRIBOOK{% endblock %}
+{% block content %}
+<article class="mx-auto max-w-2xl space-y-4 text-sm text-slate-700">
+  <h1 class="text-2xl font-semibold text-slate-900">Privacy notice</h1>
+  <p class="text-xs text-slate-500">Last updated 22 December 2026</p>
+  <p>This explains what personal data AFRIBOOK collects and why, in line with the Kenya Data Protection Act, 2019.</p>
+  <h2 class="pt-2 text-base font-semibold text-slate-900">What we collect</h2>
+  <ul class="list-disc pl-5">
+    <li><strong>Customers:</strong> name, phone number, and the booking details (business, service, time).</li>
+    <li><strong>Businesses:</strong> owner phone number, business name, address, services and opening hours.</li>
+  </ul>
+  <h2 class="pt-2 text-base font-semibold text-slate-900">Why we use it</h2>
+  <p>To make and manage bookings, to send confirmation, reminder and cancellation SMS, and to keep the service secure. We do not sell personal data and do not use it for advertising.</p>
+  <h2 class="pt-2 text-base font-semibold text-slate-900">Who sees it</h2>
+  <p>A business sees the name and phone number of customers who book with it. Our SMS provider (Africa's Talking) receives the phone number and message text to deliver SMS. Our hosting and database providers store the data for us.</p>
+  <h2 class="pt-2 text-base font-semibold text-slate-900">How long we keep it</h2>
+  <p>Booking records are kept while the business uses AFRIBOOK, so it can see its history, and are deleted or anonymised on request where the law allows.</p>
+  <h2 class="pt-2 text-base font-semibold text-slate-900">Your rights</h2>
+  <p>You may ask to see, correct or delete your personal data, or object to its use. {% if config.SUPPORT_CONTACT %}Contact: {{ config.SUPPORT_CONTACT }}.{% else %}Contact the business you booked with or the AFRIBOOK operator.{% endif %} You may also complain to the Office of the Data Protection Commissioner.</p>
+  <h2 class="pt-2 text-base font-semibold text-slate-900">Security</h2>
+  <p>Passwords are stored hashed, connections use HTTPS, and access to customer data is limited to the business concerned and AFRIBOOK administrators.</p>
+</article>
+{% endblock %}

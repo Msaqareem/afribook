@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "_forms.html" import csrf, text_input %}
+{% block title %}Add a booking · {{ business.name }}{% endblock %}
+{% block content %}
+<div class="mx-auto max-w-md space-y-5">
+  <a href="{{ url_for('owner.bookings') }}" class="text-sm text-emerald-700 hover:underline">&larr; Bookings</a>
+  <h1 class="text-xl font-semibold">Add a booking</h1>
+  <p class="text-sm text-slate-600">Use this when a customer phones or walks in. Your opening hours and existing bookings are respected, and the customer gets an SMS confirmation.</p>
+
+  {% if not services %}
+    <p class="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">Add a service first. <a class="underline" href="{{ url_for('catalog.list_services') }}">Go to services</a></p>
+  {% else %}
+  <form method="get" class="space-y-3 rounded-lg border border-slate-200 bg-white p-5">
+    <div>
+      <label for="service_id" class="block text-sm font-medium text-slate-700">Service</label>
+      <select id="service_id" name="service_id" required class="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2">
+        <option value="" disabled {% if not service %}selected{% endif %}>Select...</option>
+        {% for s in services %}<option value="{{ s.id }}" {% if service and service.id == s.id %}selected{% endif %}>{{ s.name }} · {{ s.duration_minutes|duration }} · {{ s.price_kes|kes }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="date" class="block text-sm font-medium text-slate-700">Date</label>
+      <input id="date" name="date" type="date" value="{{ day.isoformat() }}" min="{{ today.isoformat() }}" required class="mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2">
+    </div>
+    <button class="rounded-md border border-slate-300 px-4 py-2 text-sm hover:bg-slate-100">Show free times</button>
+  </form>
+
+  {% if service %}
+  <form method="post" class="space-y-4 rounded-lg border border-slate-200 bg-white p-5">
+    {{ csrf() }}
+    <input type="hidden" name="service_id" value="{{ service.id }}">
+    <input type="hidden" name="date" value="{{ day.isoformat() }}">
+    <p class="text-sm font-medium">Free times on {{ day.strftime("%A %d %B") }}</p>
+    {% if slots %}
+      <div class="grid grid-cols-3 gap-2 text-center text-sm">
+        {% for s in slots %}
+          <label class="cursor-pointer">
+            <input type="radio" name="start" value="{{ s.timestamp()|int }}" required class="peer sr-only">
+            <span class="block rounded-md border border-slate-300 px-2 py-2 peer-checked:border-emerald-700 peer-checked:bg-emerald-700 peer-checked:text-white">{{ s|hhmm }}</span>
+          </label>
+        {% endfor %}
+      </div>
+      {{ text_input("Customer name", "name", value=values.get("name", ""), maxlength="80") }}
+      {{ text_input("Customer phone", "phone", type="tel", value=values.get("phone", ""), inputmode="tel", hint="For the SMS confirmation, for example 0712 345 678.") }}
+      <button type="submit" class="w-full rounded-md bg-emerald-700 px-4 py-2.5 font-medium text-white hover:bg-emerald-800">Add booking</button>
+    {% else %}
+      <p class="text-sm text-slate-600">No free times that day (closed, fully booked, or too soon). Try another date.</p>
+    {% endif %}
+  </form>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

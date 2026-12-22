@@ -84,6 +84,13 @@ class Config:
     BOOKING_MAX_ADVANCE_DAYS = _int("BOOKING_MAX_ADVANCE_DAYS", 60)
     BOOKING_HOLD_MINUTES = _int("BOOKING_HOLD_MINUTES", 5)
     BOOKING_MAX_HOLDS_PER_PHONE = _int("BOOKING_MAX_HOLDS_PER_PHONE", 3)
+    # How a booking is confirmed. "venue" = book now, pay the business at the appointment (no online payment,
+    # no fee, confirmed instantly, SMS to both sides). "online" = pay by M-Pesa first (Bucket 6 flow).
+    BOOKING_MODE = (os.environ.get("BOOKING_MODE") or "venue").strip().lower()
+    BOOKING_MAX_ACTIVE_PER_PHONE = _int("BOOKING_MAX_ACTIVE_PER_PHONE", 3)   # upcoming bookings one phone may hold per business
+    APP_BASE_URL = (os.environ.get("APP_BASE_URL") or "").rstrip("/")         # e.g. https://afribook.onrender.com (used in SMS links)
+    SUPPORT_CONTACT = os.environ.get("SUPPORT_CONTACT", "")                   # shown on the terms/privacy pages, e.g. an email or phone
+    RUN_BACKGROUND_JOBS = _bool("RUN_BACKGROUND_JOBS", False)                 # run the SMS/reminder loop inside the web process
 
     # Payments (Bucket 6). See docs/payments.md.
     PAYMENT_PROVIDER = os.environ.get("PAYMENT_PROVIDER", "mock")          # mock | intasend
@@ -150,6 +157,7 @@ class TestingConfig(Config):
     SMS_PROVIDER = "mock"
     MOCK_SMS_ECHO = False
     PAYMENT_PROVIDER = "mock"
+    BOOKING_MODE = "online"      # the existing integration tests exercise the online flow
     MOCK_PAYMENT_SECRET = "test-mock-payment-secret"
     ALLOW_MOCK_PAYMENT_PAGE = True
 
@@ -184,7 +192,11 @@ class ProductionConfig(Config):
                 raise RuntimeError("AT_USERNAME and AT_API_KEY are required in production.")
             if config.get("AT_SANDBOX"):
                 raise RuntimeError("AT_SANDBOX=true sends no real SMS. Set AT_SANDBOX=false in production.")
+        if config.get("BOOKING_MODE") not in ("venue", "online"):
+            raise RuntimeError("BOOKING_MODE must be 'venue' or 'online'.")
         provider = (config.get("PAYMENT_PROVIDER") or "").lower()
+        if config.get("BOOKING_MODE") == "venue":
+            return   # no online payments: payment provider settings are not used
         if provider == "mock":
             raise RuntimeError("PAYMENT_PROVIDER=mock is not allowed in production.")
         if provider == "intasend" and not (config.get("INTASEND_SECRET_KEY") and config.get("INTASEND_WEBHOOK_CHALLENGE")):

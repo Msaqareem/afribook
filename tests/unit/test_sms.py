@@ -100,3 +100,17 @@ def test_at_rejections_are_failures_not_crashes(response):
 def test_at_network_error():
     result = at(error=requests.ConnectionError("down"))[0].send("+254712345678", "x")
     assert not result.ok and result.error == "network error"
+
+
+def test_new_texts_for_pay_at_venue_cancel_and_links():
+    msg = sms_text.booking_confirmed_customer(business_name="Glow", service_name="Cut", starts_at=START,
+                                              reference="AB-1", total_kes=1500, pay_at_venue=True,
+                                              manage_url="https://x.test/m/abc")
+    assert "Pay KES 1,500 at the venue" in msg and "https://x.test/m/abc" in msg and "Paid" not in msg
+    assert "Paid KES 1,500" in sms_text.booking_confirmed_customer(
+        business_name="Glow", service_name="Cut", starts_at=START, reference="AB-1", total_kes=1500)
+    new = sms_text.booking_new_business(customer_name="Msa", service_name="Cut", starts_at=START, reference="AB-1",
+                                        customer_phone="+254712345678")
+    assert "Msa (+254712345678)" in new
+    assert "cancelled" in sms_text.booking_cancelled_business(customer_name="Msa", service_name="Cut", starts_at=START, reference="AB-1").lower()
+    assert "cancelled by the business" in sms_text.booking_cancelled_customer(business_name="Glow", service_name="Cut", starts_at=START, reference="AB-1")

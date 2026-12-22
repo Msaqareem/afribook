@@ -1,0 +1,45 @@
+{% from "_forms.html" import csrf %}
+{% if rows %}
+<div class="mt-4 overflow-x-auto rounded-lg border border-slate-200 bg-white">
+  <table class="min-w-full divide-y divide-slate-200 text-sm">
+    <thead class="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+      <tr><th class="px-4 py-2">When</th><th class="px-4 py-2">Customer</th><th class="px-4 py-2">Service</th><th class="px-4 py-2">Status</th><th class="px-4 py-2"></th></tr>
+    </thead>
+    <tbody class="divide-y divide-slate-100">
+      {% for b in rows %}
+      <tr class="{{ 'text-slate-400' if b.status == 'cancelled' }}">
+        <td class="whitespace-nowrap px-4 py-3 align-top">
+          <div class="font-medium">{{ b.starts_at|local_dt("%a %d %b") }}</div>
+          <div>{{ b.starts_at|hhmm }} - {{ b.ends_at|hhmm }}</div>
+        </td>
+        <td class="px-4 py-3 align-top">
+          <div class="font-medium">{{ b.customer_name_snapshot }}</div>
+          <a class="text-emerald-700 hover:underline" href="tel:{{ b.customer_phone_snapshot }}">{{ b.customer_phone_snapshot }}</a>
+        </td>
+        <td class="px-4 py-3 align-top">{{ b.service_name_snapshot }}<div class="text-slate-500">{{ b.amount_kes_snapshot|kes }}</div></td>
+        <td class="px-4 py-3 align-top">
+          {% set label = {"confirmed": "Confirmed", "completed": "Done", "cancelled": "Cancelled", "no_show": "No-show"}[b.status] %}
+          <span class="rounded-full px-2 py-0.5 text-xs font-medium
+            {% if b.status == 'confirmed' %}bg-emerald-100 text-emerald-800{% elif b.status == 'completed' %}bg-slate-100 text-slate-700{% elif b.status == 'no_show' %}bg-amber-100 text-amber-800{% else %}bg-red-50 text-red-700{% endif %}">{{ label }}</span>
+          <div class="mt-1 font-mono text-xs text-slate-500">{{ b.public_reference }}</div>
+        </td>
+        <td class="px-4 py-3 text-right align-top">
+          {% if b.status == "confirmed" %}
+            <div class="flex flex-wrap justify-end gap-2">
+              {% if b.starts_at <= now %}
+                <form method="post" action="{{ url_for('owner.booking_action', booking_id=b.id, action='done') }}">{{ csrf() }}<button class="rounded border border-slate-300 px-2 py-1 hover:bg-slate-100">Done</button></form>
+                <form method="post" action="{{ url_for('owner.booking_action', booking_id=b.id, action='no-show') }}">{{ csrf() }}<button class="rounded border border-slate-300 px-2 py-1 hover:bg-slate-100">No-show</button></form>
+              {% else %}
+                <form method="post" action="{{ url_for('owner.booking_action', booking_id=b.id, action='cancel') }}" onsubmit="return confirm('Cancel this booking? The customer will get an SMS.');">{{ csrf() }}<button class="rounded border border-red-200 px-2 py-1 text-red-700 hover:bg-red-50">Cancel</button></form>
+              {% endif %}
+            </div>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<p class="mt-4 rounded-lg border border-dashed border-slate-300 bg-white p-6 text-sm text-slate-600">No bookings here yet. Share your booking link so customers can book.</p>
+{% endif %}

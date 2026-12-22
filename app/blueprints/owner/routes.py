@@ -1,10 +1,13 @@
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from datetime import datetime
+
+from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user
 
 from app.models.business import PAYMENT_PAYBILL, PAYMENT_TILL
 from app.models.user import ROLE_OWNER
 from app.security import role_required
-from app.services import availability_service, business_service, catalog_service
+from app.services import availability_service, booking_admin_service, booking_service, business_service, catalog_service
+from app.utils.timeutil import utcnow
 from app.services.errors import ValidationError
 from app.utils.kenya import KENYA_COUNTIES
 
@@ -22,6 +25,20 @@ def _profile_defaults(business) -> dict:
     }
 
 
+def _page_url(business) -> str:
+    if business is None:
+        return ""
+    base = current_app.config.get("APP_BASE_URL") or request.host_url.rstrip("/")
+    return f"{base}/{business.slug}"
+
+
+def _owner_business():
+    business = business_service.get_business_for_owner(current_user.id)
+    if business is None:
+        flash("Set up your business profile first.", "info")
+    return business
+
+
 @bp.get("/dashboard")
 @role_required(ROLE_OWNER)
 def dashboard():
@@ -29,8 +46,13 @@ def dashboard():
     total, active = catalog_service.count_services(business.id) if business else (0, 0)
     open_days = (sum(1 for _, w in availability_service.weekly_summary(business.id) if w)
                  if business else 0)
+    stats = today_rows = None
+    if business is not None:
+        stats = booking_admin_service.stats(business)
+        today_rows = booking_admin_service.list_bookings(business, "today")
     return render_template("owner/dashboard.html", business=business, service_total=total,
-                           service_active=active, open_days=open_days)
+                           service_active=active, open_days=open_days, stats=stats, today_rows=today_rows,
+                           now=utcnow(), page_url=_page_url(business))
 
 
 @bp.route("/settings/profile", methods=["GET", "POST"])
@@ -54,10 +76,15 @@ def profile():
             flash(str(exc), "error")
             return render(request.form, 400)
         flash(
-            "Business created. Next, add your payment details." if creating else "Business profile saved.",
+            ("Business created. Next, add your payment details." if current_app.config.get("BOOKING_MODE") == "online"
+             else "Business created.") if creating else "Business profile saved.",
             "success",
         )
-        return redirect(url_for("owner.payment" if creating else "owner.dashboard"))
+        online = current_app.config.get("BOOKING_MODE") == "online"
+        if creating and not online:
+            flash("Business created. Next, add your services and opening hours.", "success")
+            return redirect(url_for("catalog.list_services"))
+        return redirect(url_for("owner.payment" if creating and online else "owner.dashboard"))
     return render(_profile_defaults(business))
 
 
@@ -91,3 +118,71 @@ def payment():
         flash("Payment details saved.", "success")
         return redirect(url_for("owner.dashboard"))
     return render(defaults)
+
+
+# ------------------------------------------------------------------------------- bookings
+@bp.get("/bookings")
+@role_required(ROLE_OWNER)
+def bookings():
+    business = _owner_business()
+    if business is None:
+        return redirect(url_for("owner.profile"))
+    scope = request.args.get("scope", "today")
+    if scope not in booking_admin_service.SCOPES:
+        scope = "today"
+    return render_template("owner/bookings.html", business=business, scope=scope, now=utcnow(),
+                           rows=booking_admin_service.list_bookings(business, scope))
+
+
+@bp.post("/bookings/<int:booking_id>/<action>")
+@role_required(ROLE_OWNER)
+def booking_action(booking_id, action):
+    business = _owner_business()
+    if business is None:
+        return redirect(url_for("owner.profile"))
+    booking = booking_admin_service.get_for_business(business.id, booking_id)
+    if booking is None or action not in ("cancel", "no-show", "done"):
+        abort(404)
+    try:
+        if action == "cancel":
+            booking_admin_service.cancel(booking, "owner")
+            flash(f"Booking {booking.public_reference} cancelled. The customer has been texted and the time is open again.", "success")
+        elif action == "no-show":
+            booking_admin_service.mark_no_show(booking)
+            flash(f"Booking {booking.public_reference} marked as no-show.", "success")
+        else:
+            booking_admin_service.mark_completed(booking)
+            flash(f"Booking {booking.public_reference} marked as done.", "success")
+    except booking_admin_service.BookingActionError as exc:
+        flash(str(exc), "error")
+    return redirect(request.form.get("next") or url_for("owner.bookings"))
+
+
+@bp.route("/bookings/new", methods=["GET", "POST"])
+@role_required(ROLE_OWNER)
+def booking_new():
+    """Owner adds a booking by hand (customer phoned or walked in). Pick service and day, then a free time."""
+    business = _owner_business()
+    if business is None:
+        return redirect(url_for("owner.profile"))
+    services = catalog_service.list_active_services(business.id)
+    tz = availability_service._business_tz(business)
+    today = utcnow().astimezone(tz).date()
+    service = next((s for s in services if str(s.id) == request.values.get("service_id", "")), None)
+    try:
+        day = datetime.strptime(request.values.get("date", ""), "%Y-%m-%d").date()
+    except ValueError:
+        day = today
+    day = max(day, today)
+    if request.method == "POST" and service is not None:
+        try:
+            booking = booking_admin_service.create_manual(
+                business, service.id, request.form.get("start"), request.form.get("name"), request.form.get("phone"))
+        except (booking_service.SlotUnavailable, ValidationError) as exc:
+            flash(str(exc), "error")
+        else:
+            flash(f"Booking {booking.public_reference} added. The customer has been texted.", "success")
+            return redirect(url_for("owner.bookings", scope="upcoming"))
+    slots = availability_service.get_slots_for_day(business, service, day) if service else []
+    return render_template("owner/booking_new.html", business=business, services=services, service=service,
+                           day=day, today=today, slots=slots, values=request.values)

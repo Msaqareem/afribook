@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% from "_forms.html" import csrf %}
+{% block title %}Bookings · {{ business.name }}{% endblock %}
+{% block content %}
+<div class="flex flex-wrap items-center justify-between gap-3">
+  <h1 class="text-2xl font-semibold">Bookings</h1>
+  <a href="{{ url_for('owner.booking_new') }}" class="rounded-md bg-emerald-700 px-4 py-2 text-sm text-white hover:bg-emerald-800">+ Add a booking</a>
+</div>
+
+<div class="mt-4 inline-flex rounded-md border border-slate-300 bg-white text-sm">
+  {% for key, label in [("today", "Today"), ("upcoming", "Upcoming"), ("past", "Past")] %}
+    <a href="{{ url_for('owner.bookings', scope=key) }}"
+       class="px-4 py-2 {{ 'bg-emerald-700 text-white' if scope == key else 'hover:bg-slate-100' }} {{ 'rounded-l-md' if loop.first }} {{ 'rounded-r-md' if loop.last }}">{{ label }}</a>
+  {% endfor %}
+</div>
+
+{% include "owner/_booking_table.html" %}
+{% endblock %}

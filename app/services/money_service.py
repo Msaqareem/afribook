@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import case, func, select
 
 from app.extensions import db
-from app.models.booking import Booking
+from app.models.booking import PAYMENT_MODE_ONLINE, Booking
 from app.models.business import Business
 from app.models.payment import ATTEMPT_REVIEW, ATTEMPT_SUCCEEDED, PAYOUT_PAID, PAYOUT_PENDING, PaymentAttempt, Payout
 from app.utils.phone import mask_phone
@@ -45,7 +45,7 @@ def _bucket_sums(now: datetime, *where):
         select(bucket, func.count(Booking.id), func.coalesce(func.sum(Booking.amount_kes_snapshot), 0),
                func.coalesce(func.sum(Booking.fee_kes_snapshot), 0))
         .select_from(Booking).outerjoin(Payout, Payout.id == Booking.payout_id)
-        .where(*where).group_by(bucket)).all()
+        .where(Booking.payment_mode == PAYMENT_MODE_ONLINE, *where).group_by(bucket)).all()
     kes = {b: 0 for b in BUCKETS}
     count = {b: 0 for b in BUCKETS}
     fees = 0
@@ -118,6 +118,7 @@ def per_business(now: datetime | None = None) -> list[dict]:
                func.coalesce(func.sum(Booking.amount_kes_snapshot), 0), func.coalesce(func.sum(Booking.fee_kes_snapshot), 0))
         .select_from(Booking).join(Business, Business.id == Booking.business_id)
         .outerjoin(Payout, Payout.id == Booking.payout_id)
+        .where(Booking.payment_mode == PAYMENT_MODE_ONLINE)
         .group_by(Business.id, Business.name, bucket).order_by(Business.name)).all()
     out: dict[int, dict] = {}
     for bid, name, b, n, price, fee in rows:
@@ -139,7 +140,7 @@ def daily(days: int = 14, now: datetime | None = None) -> list[dict]:
     rows = db.session.execute(
         select(local_day, func.count(Booking.id), func.coalesce(func.sum(Booking.amount_kes_snapshot), 0),
                func.coalesce(func.sum(Booking.fee_kes_snapshot), 0))
-        .where(Booking.created_at >= since).group_by(local_day).order_by(local_day.desc())).all()
+        .where(Booking.created_at >= since, Booking.payment_mode == PAYMENT_MODE_ONLINE).group_by(local_day).order_by(local_day.desc())).all()
     return [{"day": d, "bookings": int(n), "price": int(p), "fees": int(f), "total": int(p) + int(f)}
             for d, n, p, f in rows]
 
@@ -154,7 +155,8 @@ def ledger_csv(start: date | None = None, end: date | None = None, business_id: 
                 PaymentAttempt.provider)
          .join(Business, Business.id == Booking.business_id)
          .join(PaymentAttempt, PaymentAttempt.id == Booking.payment_attempt_id)
-         .outerjoin(Payout, Payout.id == Booking.payout_id).order_by(Booking.id))
+         .outerjoin(Payout, Payout.id == Booking.payout_id)
+         .where(Booking.payment_mode == PAYMENT_MODE_ONLINE).order_by(Booking.id))
     if start:
         q = q.where(local_booked >= start)
     if end:

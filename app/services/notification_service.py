@@ -20,9 +20,9 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.extensions import db
 from app.integrations.sms import get_sms_provider
-from app.models.booking import BOOKING_CONFIRMED, Booking
+from app.models.booking import BOOKING_CONFIRMED, CANCEL_BY_OWNER, PAYMENT_MODE_VENUE, Booking, BookingIntent
 from app.models.business import Business
-from app.models.sms import (KIND_CONFIRMED_BUSINESS, KIND_CONFIRMED_CUSTOMER, KIND_REMINDER_CUSTOMER,
+from app.models.sms import (KIND_CANCELLED_BUSINESS, KIND_CANCELLED_CUSTOMER, KIND_CONFIRMED_BUSINESS, KIND_CONFIRMED_CUSTOMER, KIND_REMINDER_CUSTOMER,
                             KIND_REVIEW_CUSTOMER, SMS_FAILED, SMS_QUEUED, SMS_SENT, SmsMessage)
 from app.models.user import User
 from app.utils import sms_text
@@ -44,19 +44,52 @@ def _enqueue(key: str, kind: str, phone: str, body: str, booking_id: int | None 
 
 
 # --------------------------------------------------------------------------- enqueue
-def enqueue_booking_confirmed(booking: Booking, business: Business) -> None:
+def manage_url(booking: Booking) -> str:
+    """Short link where the customer can see or cancel the booking ('' if APP_BASE_URL is not set)."""
+    base = current_app.config.get("APP_BASE_URL") or ""
+    if not base:
+        return ""
+    intent = db.session.get(BookingIntent, booking.booking_intent_id)
+    return f"{base}/m/{intent.public_token}" if intent else ""
+
+
+def _owner_phone(business: Business):
+    owner = db.session.get(User, business.owner_user_id)
+    return owner.phone_e164 if owner is not None and owner.phone_e164 else None
+
+
+def enqueue_booking_confirmed(booking: Booking, business: Business, notify_business: bool = True) -> None:
     """Customer confirmation (always) and a heads-up to the business owner (if SMS_NOTIFY_BUSINESS)."""
     ref = booking.public_reference
     _enqueue(f"confirm-c:{ref}", KIND_CONFIRMED_CUSTOMER, booking.customer_phone_snapshot,
              sms_text.booking_confirmed_customer(
                  business_name=business.name, service_name=booking.service_name_snapshot,
                  starts_at=booking.starts_at, reference=ref,
-                 total_kes=booking.amount_kes_snapshot + booking.fee_kes_snapshot), booking.id)
-    if current_app.config.get("SMS_NOTIFY_BUSINESS"):
-        owner = db.session.get(User, business.owner_user_id)
-        if owner is not None and owner.phone_e164:
-            _enqueue(f"confirm-b:{ref}", KIND_CONFIRMED_BUSINESS, owner.phone_e164,
+                 total_kes=booking.amount_kes_snapshot + booking.fee_kes_snapshot,
+                 pay_at_venue=booking.payment_mode == PAYMENT_MODE_VENUE, manage_url=manage_url(booking)), booking.id)
+    if notify_business and current_app.config.get("SMS_NOTIFY_BUSINESS"):
+        phone = _owner_phone(business)
+        if phone:
+            _enqueue(f"confirm-b:{ref}", KIND_CONFIRMED_BUSINESS, phone,
                      sms_text.booking_new_business(
+                         customer_name=booking.customer_name_snapshot, service_name=booking.service_name_snapshot,
+                         starts_at=booking.starts_at, reference=ref,
+                         customer_phone=booking.customer_phone_snapshot), booking.id)
+
+
+def enqueue_booking_cancelled(booking: Booking, business: Business, by: str) -> None:
+    """Tell the other side: owner cancels -> customer is texted; customer cancels -> owner is texted."""
+    ref = booking.public_reference
+    if by == CANCEL_BY_OWNER:
+        _enqueue(f"cancel-c:{ref}", KIND_CANCELLED_CUSTOMER, booking.customer_phone_snapshot,
+                 sms_text.booking_cancelled_customer(
+                     business_name=business.name, service_name=booking.service_name_snapshot,
+                     starts_at=booking.starts_at, reference=ref), booking.id)
+    elif current_app.config.get("SMS_NOTIFY_BUSINESS"):
+        phone = _owner_phone(business)
+        if phone:
+            _enqueue(f"cancel-b:{ref}", KIND_CANCELLED_BUSINESS, phone,
+                     sms_text.booking_cancelled_business(
                          customer_name=booking.customer_name_snapshot, service_name=booking.service_name_snapshot,
                          starts_at=booking.starts_at, reference=ref), booking.id)
 
@@ -86,7 +119,7 @@ def queue_reminders(now: datetime | None = None) -> int:
         if _enqueue(f"remind-c:{ref}", KIND_REMINDER_CUSTOMER, booking.customer_phone_snapshot,
                     sms_text.booking_reminder_customer(
                         business_name=business.name, service_name=booking.service_name_snapshot,
-                        starts_at=booking.starts_at, reference=ref), booking.id):
+                        starts_at=booking.starts_at, reference=ref, manage_url=manage_url(booking)), booking.id):
             added += 1
     db.session.commit()
     return added
@@ -109,8 +142,8 @@ def send_due(now: datetime | None = None) -> dict:
             continue    # another worker took it
         if sms.kind == KIND_REMINDER_CUSTOMER and sms.booking_id:
             booking = db.session.get(Booking, sms.booking_id)
-            if booking is None or booking.starts_at <= now:
-                sms.status, sms.last_error = SMS_FAILED, "too late to remind"
+            if booking is None or booking.starts_at <= now or booking.status != BOOKING_CONFIRMED:
+                sms.status, sms.last_error = SMS_FAILED, "no longer needed"
                 db.session.commit()
                 out["failed"] += 1
                 continue

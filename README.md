@@ -137,3 +137,12 @@ flask db downgrade                    # roll back one step
 
 ## Project layout
 See `docs/03-ai-build-prompt.md` section 4. Directories are added bucket by bucket.
+
+
+## Launch edition (Bucket 8-10 combined): pay at the venue
+- `BOOKING_MODE=venue` (default): customer books, booking is confirmed instantly, SMS to customer and owner, customer pays the business at the appointment.
+- Owner screens: dashboard with today/month numbers, share link + QR, Bookings (today/upcoming/past), cancel, no-show, done, add a booking by hand.
+- Customer: SMS link (`/m/<token>`) to see or cancel a booking; cancelling reopens the time and texts the owner.
+- Migrations `0009` (venue bookings) and `0010` (cancel / no-show) - run `flask db upgrade`.
+- Deploy: see `docs/deploy.md` and `render.yaml` (one web service, SMS sent in the background by the same process).
+- `BOOKING_MODE=online` brings back the M-Pesa flow (see `docs/payments.md`).

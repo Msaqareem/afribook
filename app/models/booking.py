@@ -59,28 +59,39 @@ class BookingIntent(db.Model):
 
 BOOKING_CONFIRMED = "confirmed"
 BOOKING_COMPLETED = "completed"
+BOOKING_CANCELLED = "cancelled"   # slot is free again
+BOOKING_NO_SHOW = "no_show"
+BOOKING_STATUSES = (BOOKING_CONFIRMED, BOOKING_COMPLETED, BOOKING_CANCELLED, BOOKING_NO_SHOW)
+CANCEL_BY_CUSTOMER = "customer"
+CANCEL_BY_OWNER = "owner"
+PAYMENT_MODE_ONLINE = "online"   # paid through AFRIBOOK by M-Pesa; counted in the money pages
+PAYMENT_MODE_VENUE = "venue"     # customer pays the business at the appointment; AFRIBOOK never holds this money
 
 
 class Booking(db.Model):
-    """A confirmed appointment. Created ONLY from a verified successful payment."""
+    """A confirmed appointment: from a verified payment (online) or instantly at booking time (venue)."""
 
     __tablename__ = "bookings"
     __table_args__ = (
         CheckConstraint("ends_at > starts_at", name="period_order"),
-        CheckConstraint("status IN ('confirmed','completed')", name="status_valid"),
+        CheckConstraint("status IN ('confirmed','completed','cancelled','no_show')", name="status_valid"),
         CheckConstraint("amount_kes_snapshot > 0 AND fee_kes_snapshot >= 0", name="amounts_valid"),
+        CheckConstraint("payment_mode IN ('online','venue')", name="payment_mode_valid"),
+        CheckConstraint("payment_mode = 'venue' OR payment_attempt_id IS NOT NULL", name="online_has_attempt"),
         Index("ix_bookings_business_start", "business_id", "starts_at", "status"),
         Index("ix_bookings_payout", "payout_id"),
-        # Also in migration 0007: EXCLUDE USING gist (business_id =, tstzrange(starts_at, ends_at) &&)
-        # so two confirmed bookings can never overlap, even if application code is wrong.
+        # Also in migrations 0007/0010: EXCLUDE USING gist (business_id =, tstzrange(starts_at, ends_at) &&)
+        # WHERE status <> 'cancelled', so two live bookings can never overlap, even if application code is wrong.
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     public_reference: Mapped[str] = mapped_column(String(16), unique=True, nullable=False)
     booking_intent_id: Mapped[int] = mapped_column(
         ForeignKey("booking_intents.id", ondelete="RESTRICT"), unique=True, nullable=False)
-    payment_attempt_id: Mapped[int] = mapped_column(
-        ForeignKey("payment_attempts.id", ondelete="RESTRICT"), unique=True, nullable=False)
+    payment_attempt_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("payment_attempts.id", ondelete="RESTRICT"), unique=True, nullable=True)   # NULL for venue bookings
+    payment_mode: Mapped[str] = mapped_column(String(10), nullable=False, default=PAYMENT_MODE_ONLINE,
+                                              server_default=PAYMENT_MODE_ONLINE)
     business_id: Mapped[int] = mapped_column(ForeignKey("businesses.id", ondelete="RESTRICT"), nullable=False)
     service_id: Mapped[int] = mapped_column(ForeignKey("services.id", ondelete="RESTRICT"), nullable=False)
     customer_name_snapshot: Mapped[str] = mapped_column(String(80), nullable=False)
@@ -93,5 +104,7 @@ class Booking(db.Model):
     ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(String(12), nullable=False, default=BOOKING_CONFIRMED)
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancelled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancelled_by: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
     payout_id: Mapped[Optional[int]] = mapped_column(ForeignKey("payouts.id", ondelete="RESTRICT"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
