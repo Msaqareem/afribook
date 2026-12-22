@@ -10,7 +10,7 @@ from app.models.booking import BookingIntent
 from app.models.payment import PaymentAttempt
 from app.services import availability_service as av
 from app.services import (booking_admin_service, booking_service, business_service, catalog_service, payment_service,
-                          venue_booking_service)
+                          review_service, venue_booking_service)
 from app.services.errors import ValidationError
 from app.utils.fees import payment_fee_kes, percent_label
 from app.utils.phone import mask_phone
@@ -138,10 +138,12 @@ def status(token):
     intent = _intent_or_404(token)
     business = business_service.get_business_by_id(intent.business_id)
     view = payment_service.payment_view(intent)
+    existing_review = review_service.get_for_booking(view.booking.id) if view.booking is not None else None
     return render_template(
         "bookings/status.html", intent=intent, business=business, view=view, money=_breakdown(intent), now=utcnow(),
         seconds=booking_service.seconds_left(intent),
         mock_ref=_mock_ref(view) if _mock_enabled() else None, masked_phone=mask_phone(intent.customer_phone),
+        existing_review=existing_review,
     )
 
 
@@ -162,6 +164,22 @@ def cancel(token):
         booking_admin_service.cancel(booking, "customer")
         flash("Your booking has been cancelled. The business has been told.", "success")
     except booking_admin_service.BookingActionError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("bookings.status", token=token))
+
+
+@bp.post("/booking-status/<token>/review")
+@limiter.limit("10 per hour", scope="booking_review_ip")
+def review(token):
+    intent = _intent_or_404(token)
+    booking = booking_admin_service.booking_for_intent(intent)
+    if booking is None:
+        abort(404)
+    try:
+        review_service.create(booking, request.form.get("rating"), request.form.get("comment"),
+                              intent.customer_name)
+        flash("Thank you! Your review is now on the business page.", "success")
+    except ValidationError as exc:
         flash(str(exc), "error")
     return redirect(url_for("bookings.status", token=token))
 

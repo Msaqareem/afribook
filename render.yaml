@@ -5,6 +5,10 @@ services:
     name: afribook
     runtime: python
     plan: starter            # always-on (needed so SMS reminders keep going). Free plans sleep.
+    disk:
+      name: afribook-uploads
+      mountPath: /opt/render/project/src/instance/uploads
+      sizeGB: 1
     buildCommand: pip install -r requirements.txt
     preDeployCommand: flask db upgrade
     startCommand: gunicorn wsgi:app --workers 1 --threads 4 --timeout 60 --bind 0.0.0.0:$PORT

@@ -1,0 +1,46 @@
+name: Verify and package AFRIBOOK
+concurrency:
+  group: afribook-check-${{ github.ref }}
+  cancel-in-progress: true
+on:
+  push:
+    branches: ["finish/photos-reviews-mobile"]
+  workflow_dispatch:
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: afribook
+          POSTGRES_PASSWORD: afribook
+          POSTGRES_DB: afribook_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U afribook -d afribook_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Run automated tests
+        env:
+          TEST_DATABASE_URL: postgresql://afribook:afribook@localhost:5432/afribook_test
+        run: pytest -q | tee test-results.txt
+      - name: Create source archive
+        if: always()
+        run: git archive --format=zip --output=AFRIBOOK-Final.zip HEAD
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: AFRIBOOK-Final
+          path: |
+            AFRIBOOK-Final.zip
+            test-results.txt
+          retention-days: 7

@@ -146,3 +146,20 @@ See `docs/03-ai-build-prompt.md` section 4. Directories are added bucket by buck
 - Migrations `0009` (venue bookings) and `0010` (cancel / no-show) - run `flask db upgrade`.
 - Deploy: see `docs/deploy.md` and `render.yaml` (one web service, SMS sent in the background by the same process).
 - `BOOKING_MODE=online` brings back the M-Pesa flow (see `docs/payments.md`).
+
+## Photos and verified reviews (Bucket 11)
+- Owners manage their gallery at `/settings/photos`: up to six JPG, PNG or WebP images, max 2 MB each. Images are validated, converted to optimised JPEG and resized to a maximum 1600 px edge.
+- The public booking page displays the cover photo, gallery, review average and recent reviews.
+- A customer can review only after the owner marks the appointment **done**. The review is submitted from that booking's private status link and is limited to one review per booking.
+- Migration: `0011_photos_reviews`. Apply it with `flask db upgrade`.
+- Uploads are stored under `UPLOAD_FOLDER` (default: `instance/uploads`). For production, mount durable storage at this path. The Render blueprint includes a persistent disk for uploads.
+
+## Final testing checklist
+1. Copy `.env.example` to `.env`, set your local PostgreSQL URLs, and activate the virtual environment.
+2. Run `pip install -r requirements.txt`.
+3. Run `flask db upgrade` against your development database.
+4. Run `pytest`. The test database must be a disposable PostgreSQL database whose name ends in `_test`; tests drop and recreate its `public` schema. Never use production or Supabase data for `TEST_DATABASE_URL`.
+5. Sign in as a business owner, open **Photos**, upload a few images, change the cover and delete one. Check the public page on a phone-sized viewport.
+6. Create a venue-mode booking, mark it **done** from the owner bookings screen, open the customer's `/m/<token>` link and submit a review. Confirm it appears on the public page and a second submission is rejected.
+7. Spot-check online mode separately with `BOOKING_MODE=online` and the mock payment provider, then restore `venue`.
+

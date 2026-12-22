@@ -1,0 +1,21 @@
+/* AFRIBOOK: restrained mobile-first finishing touches */
+html { scroll-behavior: smooth; }
+body { -webkit-tap-highlight-color: transparent; }
+@keyframes afriFadeUp { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
+main > * { animation: afriFadeUp .28s ease both; }
+.afri-card { transition: transform .16s ease, box-shadow .16s ease; }
+@media (hover:hover) { .afri-card:hover { transform: translateY(-2px); box-shadow: 0 10px 24px -16px rgb(15 23 42 / .45); } }
+.afri-button { transition: transform .12s ease, background-color .15s ease; }
+.afri-button:active { transform: scale(.98); }
+.afri-stars { color: #d97706; letter-spacing: .08em; }
+.afri-badge { display: inline-flex; align-items: center; border-radius: 999px; padding: .2rem .55rem; background: #d1fae5; color: #065f46; font-size: .7rem; font-weight: 650; }
+.afri-gallery { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .5rem; }
+.afri-gallery img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: .65rem; }
+.afri-table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+@media (max-width: 640px) {
+  input, select, textarea { font-size: 16px; }
+  .afri-sticky-book { position: sticky; bottom: .75rem; z-index: 20; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

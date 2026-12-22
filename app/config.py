@@ -42,6 +42,8 @@ class Config:
     SECRET_KEY = os.environ.get("SECRET_KEY")
     SQLALCHEMY_DATABASE_URI = _database_url("DATABASE_URL")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+    UPLOAD_FOLDER = os.environ.get("UPLOAD_FOLDER") or os.path.join("instance", "uploads")
+    MAX_CONTENT_LENGTH = 3 * 1024 * 1024
     SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
 
     # Sessions / cookies

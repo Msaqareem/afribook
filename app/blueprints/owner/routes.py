@@ -6,7 +6,7 @@ from flask_login import current_user
 from app.models.business import PAYMENT_PAYBILL, PAYMENT_TILL
 from app.models.user import ROLE_OWNER
 from app.security import role_required
-from app.services import availability_service, booking_admin_service, booking_service, business_service, catalog_service
+from app.services import availability_service, booking_admin_service, booking_service, business_service, catalog_service, photo_service
 from app.utils.timeutil import utcnow
 from app.services.errors import ValidationError
 from app.utils.kenya import KENYA_COUNTIES
@@ -118,6 +118,52 @@ def payment():
         flash("Payment details saved.", "success")
         return redirect(url_for("owner.dashboard"))
     return render(defaults)
+
+
+
+# ------------------------------------------------------------------------------- photos
+@bp.route("/settings/photos", methods=["GET", "POST"])
+@role_required(ROLE_OWNER)
+def photos():
+    business = _owner_business()
+    if business is None:
+        return redirect(url_for("owner.profile"))
+    if request.method == "POST":
+        try:
+            photo_service.add(business, request.files.get("photo"), request.form.get("caption"))
+            flash("Photo added to your booking page.", "success")
+        except ValidationError as exc:
+            flash(str(exc), "error")
+        return redirect(url_for("owner.photos"))
+    return render_template("owner/photos.html", business=business, photos=photo_service.list_for(business.id))
+
+
+@bp.post("/settings/photos/<int:photo_id>/cover")
+@role_required(ROLE_OWNER)
+def photo_cover(photo_id):
+    business = _owner_business()
+    if business is None:
+        return redirect(url_for("owner.profile"))
+    try:
+        photo_service.set_cover(business, photo_id)
+        flash("Cover photo updated.", "success")
+    except ValidationError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("owner.photos"))
+
+
+@bp.post("/settings/photos/<int:photo_id>/delete")
+@role_required(ROLE_OWNER)
+def photo_delete(photo_id):
+    business = _owner_business()
+    if business is None:
+        return redirect(url_for("owner.profile"))
+    try:
+        photo_service.delete(business, photo_id)
+        flash("Photo deleted.", "success")
+    except ValidationError as exc:
+        flash(str(exc), "error")
+    return redirect(url_for("owner.photos"))
 
 
 # ------------------------------------------------------------------------------- bookings

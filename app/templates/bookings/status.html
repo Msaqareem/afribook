@@ -30,6 +30,19 @@
       <p class="mt-2">Booking reference: <span class="font-mono text-base font-bold">{{ view.booking.public_reference }}</span></p>
       <p class="mt-2">Pay {{ money.price|kes }} to {{ business.name }} when you arrive. We have sent you an SMS confirmation.</p>
       <p class="mt-2">{{ business.name }}{% if business.contact_phone %} · {{ business.contact_phone }}{% endif %}<br>{{ business.address }}, {{ business.county }}</p>
+      {% if view.booking.status == "completed" %}
+        {% if existing_review %}<p class="mt-3 font-medium">Thanks for sharing your experience!</p>
+        {% else %}
+        <form method="post" action="{{ url_for('bookings.review', token=intent.public_token) }}" class="mt-4 border-t border-emerald-200 pt-4">
+          {{ csrf() }}<p class="font-semibold">How was your visit?</p>
+          <div class="mt-2 flex flex-row-reverse justify-end gap-1" role="radiogroup" aria-label="Your rating">
+            {% for i in [5,4,3,2,1] %}<input class="peer sr-only" type="radio" id="rating-{{ i }}" name="rating" value="{{ i }}" required>
+            <label for="rating-{{ i }}" class="cursor-pointer text-3xl text-slate-300 hover:text-amber-500 peer-checked:text-amber-500" title="{{ i }} stars">★</label>{% endfor %}
+          </div>
+          <textarea name="comment" rows="3" maxlength="500" placeholder="Share a few words (optional)" class="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2"></textarea>
+          <button class="mt-3 min-h-11 rounded-lg bg-emerald-700 px-4 py-2.5 font-medium text-white">Submit review</button>
+        </form>{% endif %}
+      {% endif %}
     </section>
     {% if view.booking.status == "confirmed" and view.booking.starts_at > now %}
     <form method="post" action="{{ url_for('bookings.cancel', token=intent.public_token) }}"
@@ -45,6 +58,19 @@
       <p class="mt-2">Booking reference: <span class="font-mono text-base font-bold">{{ view.booking.public_reference }}</span></p>
       {% if view.attempt and view.attempt.mpesa_receipt %}<p class="mt-1">M-Pesa receipt: {{ view.attempt.mpesa_receipt }}</p>{% endif %}
       <p class="mt-2">Keep this reference. Show it, or quote it, if the business asks.</p>
+      {% if view.booking.status == "completed" %}
+        {% if existing_review %}<p class="mt-3 font-medium">Thanks for sharing your experience!</p>
+        {% else %}
+        <form method="post" action="{{ url_for('bookings.review', token=intent.public_token) }}" class="mt-4 border-t border-emerald-200 pt-4">
+          {{ csrf() }}<p class="font-semibold">How was your visit?</p>
+          <div class="mt-2 flex flex-row-reverse justify-end gap-1" role="radiogroup" aria-label="Your rating">
+            {% for i in [5,4,3,2,1] %}<input class="peer sr-only" type="radio" id="online-rating-{{ i }}" name="rating" value="{{ i }}" required>
+            <label for="online-rating-{{ i }}" class="cursor-pointer text-3xl text-slate-300 hover:text-amber-500 peer-checked:text-amber-500" title="{{ i }} stars">★</label>{% endfor %}
+          </div>
+          <textarea name="comment" rows="3" maxlength="500" placeholder="Share a few words (optional)" class="mt-3 w-full rounded-lg border border-slate-300 px-3 py-2"></textarea>
+          <button class="mt-3 min-h-11 rounded-lg bg-emerald-700 px-4 py-2.5 font-medium text-white">Submit review</button>
+        </form>{% endif %}
+      {% endif %}
     </section>
 
   {% elif view.state == "review" %}
