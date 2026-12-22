@@ -163,3 +163,6 @@ See `docs/03-ai-build-prompt.md` section 4. Directories are added bucket by buck
 6. Create a venue-mode booking, mark it **done** from the owner bookings screen, open the customer's `/m/<token>` link and submit a review. Confirm it appears on the public page and a second submission is rejected.
 7. Spot-check online mode separately with `BOOKING_MODE=online` and the mock payment provider, then restore `venue`.
 
+
+### Production photo storage
+The Render blueprint mounts a 1 GB persistent disk at `instance/uploads` so uploaded photos survive deploys and restarts. Persistent disks are a paid Render resource. If you deploy somewhere else, configure durable storage at the `UPLOAD_FOLDER` path before accepting real business photos.
