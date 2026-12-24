@@ -27,7 +27,7 @@ Either business structure may offer premises, house calls, or both. Do not hard-
 - Each staff member has their own weekly working windows, recurring breaks, date-specific blocked periods, and active/inactive state. Staff hours must be within business operating hours.
 - When staff are marked unavailable, prevent new assignments. Existing appointments remain assigned; do not auto-reassign.
 - Owner-only management in v1. Staff receive SMS for new bookings, cancellations, and rescheduling. Owner receives business-level booking notifications. No staff login is required.
-- Booking approval is a business setting: automatic confirmation or manual approval. Keep the existing booking/payment lifecycle intact; map approval onto it carefully rather than creating a second booking engine.
+- Booking approval is a business setting: automatic confirmation or manual approval. Keep the existing booking/booking lifecycle intact; map approval onto it carefully rather than creating a second booking engine.
 
 ## House-call rules
 
@@ -80,7 +80,7 @@ Keep the existing SMS outbox, provider adapter, retries, dedupe, and worker mode
 - Multi-staff onboarding: business profile and optional premises -> service delivery modes -> services -> staff profiles -> assign services and delivery capabilities -> staff schedules -> service areas/travel buffer if house calls -> publish.
 - Individual onboarding: profile -> service delivery mode -> services -> provider availability -> service areas/travel buffer if house calls -> publish.
 - Hide irrelevant settings. Businesses and staff see house-call controls only when house calls are enabled. House-call-only businesses do not see mandatory premises-address fields.
-- Public booking: choose service -> choose location when applicable -> choose staff (specific or Any available for multi-staff) -> choose date/time -> house-call address when applicable -> customer details -> confirmation/payment step as currently configured.
+- Public booking: choose service -> choose location when applicable -> choose staff (specific or Any available for multi-staff) -> choose date/time -> house-call address when applicable -> customer details -> booking confirmation.
 - Explain Any available in plain language. Display assigned staff after successful assignment.
 - Preserve existing public pages and booking status URLs where possible.
 
@@ -103,3 +103,8 @@ Add integration and unit tests for:
 - Existing SMS, booking, payment, photos, reviews, and deployment tests remain green.
 
 Do not call the branch production-ready until migrations, full test suite, and manual end-to-end checks pass on a clean database and an upgraded database.
+
+
+## Payments are outside AFRIBOOK
+
+AFRIBOOK does not collect, process, hold, transfer, or manage money. There is no payment gateway, M-Pesa integration, deposit collection, checkout, or transaction-processing workflow. Customers and businesses arrange payment independently, outside AFRIBOOK. Booking creation, confirmation, cancellation, rescheduling, reminders, and staff assignment must never depend on a payment status. Do not add payment fields, payment webhooks, payment credentials, or payment-related dependencies to this feature.
